@@ -318,7 +318,7 @@ async function handleStreamProxy(req, res, { targetUrl, refOrigin, useTeraCookie
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 25000);
-    req.on('close', () => {
+    res.on('close', () => {
       clearTimeout(timeoutId);
       if (!res.writableEnded) controller.abort();
     });
@@ -381,8 +381,8 @@ async function handleStreamProxy(req, res, { targetUrl, refOrigin, useTeraCookie
     const nodeStream = Readable.fromWeb(upstream.body);
 
     // Client disconnect / seek hone par upstream stream ko cleanly band karo
-    req.on('close', () => {
-      if (!nodeStream.destroyed) nodeStream.destroy();
+    res.on('close', () => {
+      if (!res.writableEnded && !nodeStream.destroyed) nodeStream.destroy();
     });
 
     // Unhandled error se server crash hone se bachao
@@ -401,7 +401,10 @@ async function handleStreamProxy(req, res, { targetUrl, refOrigin, useTeraCookie
 
     nodeStream.pipe(res);
   } catch (err) {
-    res.status(500).send(err.message);
+    console.error('PROXY 500:', err.name, err.message, err.cause?.code || '', targetUrl);
+    if (!res.headersSent) {
+      res.status(500).send(`${err.name}: ${err.message}${err.cause?.code ? ' (' + err.cause.code + ')' : ''}`);
+    }
   }
 }
 
