@@ -452,7 +452,13 @@
       </div>
       <div class="player-area">
         <video id="videoPlayer" controls playsinline></video>
-        <iframe id="embedPlayer" style="display:none;width:100%;height:100%;border:0;" allowfullscreen allow="autoplay; fullscreen"></iframe>
+        <iframe
+          id="embedFrame"
+          style="display:none; width:100%; height:100%; border:0;"
+          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+          allowfullscreen
+          referrerpolicy="no-referrer"
+        ></iframe>
         <div id="playerStatus" class="player-status">
           <div class="spinner"></div>
           <div id="playerStatusText">Loading stream...</div>
@@ -487,7 +493,7 @@
     const modalTitle = document.getElementById('modalTitle');
     const modalLangs = document.getElementById('modalLangs');
     const videoPlayer = document.getElementById('videoPlayer');
-    const embedPlayer = document.getElementById('embedPlayer');
+    const embedFrame = document.getElementById('embedFrame');
     const playerStatus = document.getElementById('playerStatus');
     const playerStatusText = document.getElementById('playerStatusText');
     const playerHint = document.getElementById('playerHint');
@@ -654,11 +660,12 @@
 
         // 2. Vcdnlare / Embed iframe source
         if (variant.embedUrl || variant.source === 'vcdnlare' || variant.source === 'embed') {
-          const iframeSrc = variant.embedUrl || `https://ww7.vcdnlare.com/v/${variant.id}`;
+          const url = variant.embedUrl || `https://ww7.vcdnlare.com/v/${variant.id}`;
+          console.log('Opening embed URL:', url);
           videoPlayer.style.display = 'none';
-          embedPlayer.style.display = 'block';
-          embedPlayer.src = iframeSrc;
-          playerStatus.classList.add('hidden');
+          playerStatus.style.display = 'none';
+          embedFrame.style.display = 'block';
+          embedFrame.src = url;
           return;
         }
 
@@ -678,9 +685,10 @@
     }
 
     function attachStream(url, forceHls = false) {
-      embedPlayer.style.display = 'none';
-      embedPlayer.src = '';
+      embedFrame.style.display = 'none';
+      embedFrame.src = '';
       videoPlayer.style.display = 'block';
+      playerStatus.style.display = '';
       if (Hls.isSupported() && (forceHls || url.includes('.m3u8'))) {
         hlsInstance = new Hls();
         hlsInstance.loadSource(url);
@@ -716,9 +724,10 @@
       videoPlayer.pause();
       videoPlayer.removeAttribute('src');
       videoPlayer.load();
-      embedPlayer.src = '';
-      embedPlayer.style.display = 'none';
+      embedFrame.src = '';
+      embedFrame.style.display = 'none';
       videoPlayer.style.display = 'block';
+      playerStatus.style.display = '';
     }
 
     function closeModal() {
