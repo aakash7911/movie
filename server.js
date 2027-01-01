@@ -316,7 +316,15 @@ async function handleStreamProxy(req, res, { targetUrl, refOrigin, useTeraCookie
     };
     if (req.headers.range) headers.Range = req.headers.range;
 
-    const upstream = await fetch(targetUrl, { headers });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
+    req.on('close', () => {
+      clearTimeout(timeoutId);
+      if (!res.writableEnded) controller.abort();
+    });
+
+    const upstream = await fetch(targetUrl, { headers, signal: controller.signal });
+    clearTimeout(timeoutId);
     if (!upstream.ok) {
       return res.status(upstream.status).send(`Upstream blocked: ${upstream.status}`);
     }
@@ -370,7 +378,28 @@ async function handleStreamProxy(req, res, { targetUrl, refOrigin, useTeraCookie
       res.setHeader('Content-Length', upstream.headers.get('content-length'));
     }
 
-    Readable.fromWeb(upstream.body).pipe(res);
+    const nodeStream = Readable.fromWeb(upstream.body);
+
+    // Client disconnect / seek hone par upstream stream ko cleanly band karo
+    req.on('close', () => {
+      if (!nodeStream.destroyed) nodeStream.destroy();
+    });
+
+    // Unhandled error se server crash hone se bachao
+    nodeStream.on('error', (streamErr) => {
+      console.warn('⚠️ Stream interrupted:', streamErr.code || streamErr.message);
+      if (!res.headersSent) {
+        res.status(502).end('Stream error');
+      } else {
+        res.end();
+      }
+    });
+
+    res.on('error', () => {
+      if (!nodeStream.destroyed) nodeStream.destroy();
+    });
+
+    nodeStream.pipe(res);
   } catch (err) {
     res.status(500).send(err.message);
   }
