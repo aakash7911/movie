@@ -1,0 +1,573 @@
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const fs = require('fs');
+const path = require('path');
+const { Readable } = require('stream');
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+app.use(express.static(__dirname));
+app.use('/thumbnails', express.static(path.join(__dirname, 'thumbnails')));
+
+const PORT = process.env.PORT || 3000;
+const BASE_SITE = 'https://www.5movierulz.equipment';
+const MOVIE_DATA_FILE = path.join(__dirname, 'movie_data.json');
+const TERABOX_DATA_FILE = path.join(__dirname, 'terabox_data.json');
+const TERABOX_COOKIE = process.env.TERABOX_COOKIE || '';
+const DEFAULT_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
+
+// In-memory cache (TeraBox links ke liye — 30 minutes)
+const tbCache = new Map();
+const CACHE_TTL_MS = 1000 * 60 * 30;
+
+// Lazy Puppeteer instance (Sirf local machine par /search-and-play ya /auto-video call hone par khulega)
+let browser = null;
+let sharedPage = null;
+
+function getCookieHeader() {
+  if (!TERABOX_COOKIE) return '';
+  return TERABOX_COOKIE.includes('=') ? TERABOX_COOKIE : `ndus=${TERABOX_COOKIE}`;
+}
+
+function getBaseUrl(req) {
+  const proto = req.headers['x-forwarded-proto'] || req.protocol;
+  return `${proto}://${req.get('host')}`;
+}
+
+function loadJsonFile(filePath, fallback) {
+  if (!fs.existsSync(filePath)) return fallback;
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJsonFile(filePath, data) {
+  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
+}
+
+// ==========================================
+// PART 1: STREAMVIN & MOVIERULZ HELPERS
+// ==========================================
+async function getBrowserPage() {
+  let puppeteer;
+  try {
+    puppeteer = require('puppeteer');
+  } catch {
+    throw new Error('Puppeteer is server par installed nahi hai. Local machine par use karein ya /get-video /get-terabox use karein.');
+  }
+
+  const isAlive =
+    browser &&
+    (typeof browser.isConnected === 'function' ? browser.isConnected() : browser.connected);
+
+  if (!isAlive) {
+    browser = await puppeteer.launch({
+      headless: process.env.HEADLESS === 'true' ? 'new' : false,
+      userDataDir: path.join(__dirname, 'cf_profile'),
+      ignoreDefaultArgs: ['--enable-automation'],
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-blink-features=AutomationControlled'
+      ]
+    });
+
+    browser.on('disconnected', () => {
+      browser = null;
+      sharedPage = null;
+    });
+  }
+
+  if (!sharedPage || sharedPage.isClosed()) {
+    const pages = await browser.pages();
+    sharedPage = pages.length > 0 ? pages[0] : await browser.newPage();
+    await sharedPage.setUserAgent(DEFAULT_UA);
+    await sharedPage.evaluateOnNewDocument(() => {
+      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    });
+  }
+
+  return sharedPage;
+}
+
+async function fetchHtmlWithSession(url) {
+  const page = await getBrowserPage();
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+
+  for (let i = 0; i < 30; i++) {
+    const title = (await page.title()).toLowerCase();
+    const bodyText = await page.evaluate(() => document.body?.innerText || '');
+
+    const isCloudflare =
+      title.includes('just a moment') ||
+      bodyText.includes('Performing security verification') ||
+      bodyText.includes('Checking your browser');
+
+    if (!isCloudflare && bodyText.length > 100) break;
+
+    if (i === 0) {
+      console.log('⚠️ Cloudflare verification aaya hai — open Chrome window mein verify karo...');
+    }
+    await new Promise(r => setTimeout(r, 2000));
+  }
+
+  const html = await page.content();
+  console.log('PAGE TITLE:', await page.title(), 'HTML LENGTH:', html.length);
+  return html;
+}
+
+function extractVideoSources(html) {
+  const streamvinMatch = html.match(/streamvin\.com\\?\/video\\?\/([a-f0-9]+)/i);
+  if (streamvinMatch) {
+    return { type: 'streamvin', id: streamvinMatch[1], embeds: [] };
+  }
+
+  const found = new Set();
+
+  const locMatch = html.match(/var\s+locations\s*=\s*(\[[^\]]+\])/i);
+  if (locMatch && locMatch[1]) {
+    try {
+      const urls = JSON.parse(locMatch[1]);
+      for (const u of urls) {
+        if (typeof u === 'string' && u.startsWith('http')) found.add(u);
+      }
+    } catch {
+      const rawUrls = [...locMatch[1].matchAll(/["'](https?:[^"']+)["']/gi)];
+      for (const m of rawUrls) found.add(m[1].replace(/\\\//g, '/'));
+    }
+  }
+
+  const iframeMatches = [...html.matchAll(/<iframe[^>]+src=["'](https?:\/\/[^"']+)["']/gi)];
+  for (const m of iframeMatches) {
+    const url = m[1];
+    if (!url.includes('google') && !url.includes('facebook') && !url.includes('ads')) {
+      found.add(url);
+    }
+  }
+
+  const hostPattern =
+    /https?:\\?\/\\?\/(?:[\w-]+\.)?(?:vcdnlare|streamwish|dood|filemoon|mixdrop|voe|lulu|vidhide|streamtape|netu|uperbox)[^\s"'<>\\)]+/gi;
+  const hostMatches = [...html.matchAll(hostPattern)];
+  for (const m of hostMatches) found.add(m[0].replace(/\\\//g, '/'));
+
+  const embeds = [...found];
+  if (embeds.length > 0) return { type: 'embed', id: null, embeds };
+  return { type: 'none', id: null, embeds: [] };
+}
+
+async function fetchStreamvinData(id) {
+  const apiUrl = `https://streamvin.com/player/index.php?data=${id}&do=getVideo`;
+  const videoRes = await fetch(apiUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'User-Agent': DEFAULT_UA,
+      Referer: `https://streamvin.com/video/${id}`,
+      'X-Requested-With': 'XMLHttpRequest'
+    },
+    body: `hash=${id}&r=${BASE_SITE}/`
+  });
+
+  return await videoRes.json();
+}
+
+// ==========================================
+// PART 2: TERABOX HELPERS (ZERO-PUPPETEER)
+// ==========================================
+function extractShortUrl(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    if (u.searchParams.get('surl')) return u.searchParams.get('surl');
+    const parts = u.pathname.split('/').filter(Boolean);
+    const sIdx = parts.indexOf('s');
+    if (sIdx !== -1 && parts[sIdx + 1]) return parts[sIdx + 1].replace(/^1/, '');
+    return parts[parts.length - 1] || null;
+  } catch {
+    return null;
+  }
+}
+
+function getTeraBaseDomain(urlStr) {
+  try {
+    const host = new URL(urlStr).hostname;
+    if (host.includes('1024tera')) return 'https://www.1024tera.com';
+    if (host.includes('terabox')) return 'https://www.terabox.com';
+    return `https://${host}`;
+  } catch {
+    return 'https://www.1024tera.com';
+  }
+}
+
+async function resolveTeraBoxDirect(shareUrl) {
+  const shorturl = extractShortUrl(shareUrl);
+  if (!shorturl) throw new Error('Invalid TeraBox share URL');
+
+  const cached = tbCache.get(shorturl);
+  if (cached && Date.now() - cached.time < CACHE_TTL_MS) {
+    return { ...cached.data, cached: true };
+  }
+
+  const baseDomain = getTeraBaseDomain(shareUrl);
+  const cookieHeader = getCookieHeader();
+
+  const pageRes = await fetch(`${baseDomain}/sharing/link?surl=${shorturl}`, {
+    headers: {
+      'User-Agent': DEFAULT_UA,
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+      ...(cookieHeader ? { Cookie: cookieHeader } : {})
+    },
+    redirect: 'follow'
+  });
+  const html = await pageRes.text();
+
+  const jsTokenMatch =
+    html.match(/fn%28%22([A-F0-9]+)%22%29/i) ||
+    html.match(/jsToken\s*=\s*["']([^"']+)["']/i);
+  const jsToken = jsTokenMatch ? jsTokenMatch[1] : '';
+
+  const logIdMatch = html.match(/dp-logid=([0-9]+)/i);
+  const dpLogId = logIdMatch ? logIdMatch[1] : '';
+
+  const listParams = new URLSearchParams({
+    app_id: '250528',
+    web: '1',
+    channel: 'dubox',
+    clienttype: '0',
+    jsToken,
+    'dp-logid': dpLogId,
+    page: '1',
+    num: '20',
+    by: 'name',
+    order: 'asc',
+    site_referer: `${baseDomain}/`,
+    shorturl,
+    root: '1'
+  });
+
+  const listRes = await fetch(`${baseDomain}/share/list?${listParams.toString()}`, {
+    headers: {
+      'User-Agent': DEFAULT_UA,
+      Referer: `${baseDomain}/sharing/link?surl=${shorturl}`,
+      Accept: 'application/json, text/plain, */*',
+      ...(cookieHeader ? { Cookie: cookieHeader } : {})
+    }
+  });
+
+  const listJson = await listRes.json();
+  if (listJson.errno !== 0 || !listJson.list || listJson.list.length === 0) {
+    throw new Error(`TeraBox API error (errno: ${listJson.errno}) — TERABOX_COOKIE check karo`);
+  }
+
+  const file = listJson.list[0];
+  const streamParams = new URLSearchParams({
+    uk: String(listJson.uk),
+    shareid: String(listJson.shareid),
+    type: 'M3U8_FLV_264_480',
+    fid: String(file.fs_id),
+    sign: file.sign || '',
+    timestamp: String(file.timestamp || Math.floor(Date.now() / 1000)),
+    jsToken,
+    esl: '1',
+    isplayer: '1',
+    ehps: '1',
+    clienttype: '0',
+    app_id: '250528',
+    web: '1',
+    channel: 'dubox'
+  });
+
+  const m3u8Url = `${baseDomain}/share/streaming?${streamParams.toString()}`;
+  const result = {
+    playerType: file.dlink ? 'mp4' : 'hls',
+    source: 'terabox',
+    title: file.server_filename || 'TeraBox Video',
+    size: file.size || 0,
+    thumbnail: file.thumbs?.url3 || file.thumbs?.url2 || file.thumbs?.url1 || null,
+    referer: baseDomain,
+    directUrl: file.dlink || m3u8Url,
+    m3u8Url,
+    dlink: file.dlink || null,
+    shorturl
+  };
+
+  tbCache.set(shorturl, { time: Date.now(), data: result });
+  return { ...result, cached: false };
+}
+
+// ==========================================
+// SHARED STREAMING PROXY HELPER
+// ==========================================
+async function handleStreamProxy(req, res, { targetUrl, refOrigin, useTeraCookie = false, proxyPath = '/proxy' }) {
+  if (!targetUrl) return res.status(400).send('URL missing');
+
+  try {
+    const cookieHeader = useTeraCookie ? getCookieHeader() : '';
+    const headers = {
+      'User-Agent': DEFAULT_UA,
+      Referer: `${refOrigin}/`,
+      Origin: refOrigin,
+      ...(cookieHeader ? { Cookie: cookieHeader } : {})
+    };
+    if (req.headers.range) headers.Range = req.headers.range;
+
+    const upstream = await fetch(targetUrl, { headers });
+    if (!upstream.ok) {
+      return res.status(upstream.status).send(`Upstream blocked: ${upstream.status}`);
+    }
+
+    const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
+    res.setHeader('Access-Control-Allow-Origin', '*');
+
+    const isM3u8 =
+      targetUrl.includes('.m3u8') ||
+      targetUrl.includes('master.txt') ||
+      targetUrl.includes('share/streaming') ||
+      contentType.includes('mpegurl');
+
+    if (isM3u8) {
+      const text = await upstream.text();
+      if (text.trim().startsWith('#EXTM3U')) {
+        const baseUrl = new URL(targetUrl);
+        const selfBase = `${getBaseUrl(req)}${proxyPath}`;
+        const refParam = `&ref=${encodeURIComponent(refOrigin)}`;
+
+        const rewritten = text
+          .split('\n')
+          .map(line => {
+            const trimmed = line.trim();
+            if (!trimmed) return line;
+            if (trimmed.startsWith('#')) {
+              return line.replace(/URI="([^"]+)"/g, (m, uri) => {
+                const abs = new URL(uri, baseUrl).href;
+                return `URI="${selfBase}?url=${encodeURIComponent(abs)}${refParam}"`;
+              });
+            }
+            const abs = new URL(trimmed, baseUrl).href;
+            return `${selfBase}?url=${encodeURIComponent(abs)}${refParam}`;
+          })
+          .join('\n');
+
+        res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+        return res.send(rewritten);
+      }
+
+      res.setHeader('Content-Type', contentType);
+      return res.send(text);
+    }
+
+    res.status(upstream.status);
+    res.setHeader('Content-Type', contentType);
+    if (upstream.headers.get('content-range')) {
+      res.setHeader('Content-Range', upstream.headers.get('content-range'));
+    }
+    if (upstream.headers.get('content-length')) {
+      res.setHeader('Content-Length', upstream.headers.get('content-length'));
+    }
+
+    Readable.fromWeb(upstream.body).pipe(res);
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+}
+
+// ==========================================
+// ROUTES
+// ==========================================
+
+// Health check
+app.get('/', (req, res) => {
+  res.json({
+    status: 'ok',
+    service: 'Unified Movie & TeraBox Backend',
+    movieDataAvailable: fs.existsSync(MOVIE_DATA_FILE),
+    teraboxDataAvailable: fs.existsSync(TERABOX_DATA_FILE),
+    teraboxCookieConfigured: Boolean(TERABOX_COOKIE)
+  });
+});
+
+// 1. movie_data.json endpoint
+app.get('/movies', (req, res) => {
+  if (!fs.existsSync(MOVIE_DATA_FILE)) {
+    return res.status(404).json({ error: 'movie_data.json nahi mili' });
+  }
+  res.json(loadJsonFile(MOVIE_DATA_FILE, {}));
+});
+
+// 2. terabox_data.json endpoints
+app.get('/terabox-list', (req, res) => {
+  res.json(loadJsonFile(TERABOX_DATA_FILE, []));
+});
+
+app.get('/list', (req, res) => {
+  res.json(loadJsonFile(TERABOX_DATA_FILE, []));
+});
+
+app.post('/add', (req, res) => {
+  const { name, language = 'hindi', shareUrl, thumbnail = null } = req.body || {};
+  if (!name || !shareUrl) {
+    return res.status(400).json({ error: 'name aur shareUrl dono zaroori hain' });
+  }
+
+  const data = loadJsonFile(TERABOX_DATA_FILE, []);
+  if (data.some(item => item.shareUrl === shareUrl)) {
+    return res.json({ status: 'already_exists', total: data.length });
+  }
+
+  const entry = { source: 'terabox', name, language, thumbnail, shareUrl };
+  data.push(entry);
+  saveJsonFile(TERABOX_DATA_FILE, data);
+  res.json({ status: 'saved', entry, total: data.length });
+});
+
+// 3. TeraBox resolve (Zero-Puppeteer)
+app.get('/get-terabox', async (req, res) => {
+  const shareUrl = (req.query.url || '').trim();
+  if (!shareUrl) return res.status(400).json({ error: 'url query parameter missing (?url=...)' });
+
+  try {
+    const data = await resolveTeraBoxDirect(shareUrl);
+    res.json(data);
+  } catch (err) {
+    console.error('❌ TERABOX ERROR:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 4. TeraBox proxy
+app.get('/tb-proxy', (req, res) => {
+  return handleStreamProxy(req, res, {
+    targetUrl: req.query.url,
+    refOrigin: req.query.ref || 'https://www.1024tera.com',
+    useTeraCookie: true,
+    proxyPath: '/tb-proxy'
+  });
+});
+
+// 5. Streamvin direct API (Zero-Puppeteer)
+app.get('/get-video', async (req, res) => {
+  const id = (req.query.id || '').trim();
+  if (!id) return res.status(400).json({ error: 'Video ID missing' });
+
+  try {
+    const data = await fetchStreamvinData(id);
+    res.json({ playerType: 'hls', source: 'streamvin', id, ...data });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 6. Streamvin / general HLS proxy
+app.get('/proxy', (req, res) => {
+  const customRef = req.query.ref || 'https://streamvin.com';
+  let refOrigin = 'https://streamvin.com';
+  try {
+    refOrigin = new URL(customRef).origin;
+  } catch {}
+
+  return handleStreamProxy(req, res, {
+    targetUrl: req.query.url,
+    refOrigin,
+    useTeraCookie: false,
+    proxyPath: '/proxy'
+  });
+});
+
+// 7. MovieRulz search & play (Local Puppeteer)
+app.get('/search-and-play', async (req, res) => {
+  const movieName = (req.query.name || '').trim();
+  const language = (req.query.lang || '').trim().toLowerCase();
+  if (!movieName) return res.status(400).json({ error: 'Movie name missing' });
+
+  try {
+    const searchUrl = `${BASE_SITE}/search_movies?s=${encodeURIComponent(movieName)}`;
+    const searchHtml = await fetchHtmlWithSession(searchUrl);
+
+    const firstWord = movieName.toLowerCase().split(/\s+/)[0];
+    const linkMatches = [...searchHtml.matchAll(/href="(https?:\/\/[^"]*5movierulz[^"]*\/[^"#?]+)"/gi)];
+    const uniqueLinks = [...new Set(linkMatches.map(m => m[1]))].filter(
+      url =>
+        !url.includes('/category/') &&
+        !url.includes('/tag/') &&
+        !url.includes('/page/') &&
+        !url.includes('/genre/') &&
+        !url.includes('/wp-') &&
+        !url.includes('search_movies') &&
+        url.toLowerCase().includes(firstWord)
+    );
+
+    if (uniqueLinks.length === 0) {
+      return res.status(404).json({ error: 'Is naam ki koi movie nahi mili' });
+    }
+
+    let targetPage = uniqueLinks[0];
+    if (language) {
+      const langMatch = uniqueLinks.find(url => url.toLowerCase().includes(language));
+      if (langMatch) targetPage = langMatch;
+    }
+
+    const pageHtml = await fetchHtmlWithSession(targetPage);
+    const titleMatch = pageHtml.match(/<title[^>]*>([^<]+)<\/title>/i);
+    const title = titleMatch ? titleMatch[1].trim() : movieName;
+
+    const source = extractVideoSources(pageHtml);
+    if (source.type === 'streamvin') {
+      const data = await fetchStreamvinData(source.id);
+      return res.json({ playerType: 'hls', source: 'streamvin', title, id: source.id, pageUrl: targetPage, ...data });
+    }
+    if (source.type === 'embed') {
+      return res.json({
+        playerType: 'embed',
+        source: 'embed',
+        title,
+        pageUrl: targetPage,
+        embedUrl: source.embeds[0],
+        allEmbeds: source.embeds
+      });
+    }
+
+    res.status(404).json({ error: 'Koi video player link nahi mila', title, pageUrl: targetPage });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 8. Auto-video from any MovieRulz page URL (Local Puppeteer)
+app.get('/auto-video', async (req, res) => {
+  const pageUrl = (req.query.url || '').trim();
+  if (!pageUrl) return res.status(400).json({ error: 'Page URL missing' });
+
+  try {
+    const html = await fetchHtmlWithSession(pageUrl);
+    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+    const title = titleMatch ? titleMatch[1].trim() : 'Unknown Title';
+
+    const source = extractVideoSources(html);
+    if (source.type === 'streamvin') {
+      const data = await fetchStreamvinData(source.id);
+      return res.json({ playerType: 'hls', source: 'streamvin', title, id: source.id, ...data });
+    }
+    if (source.type === 'embed') {
+      return res.json({
+        playerType: 'embed',
+        source: 'embed',
+        title,
+        embedUrl: source.embeds[0],
+        allEmbeds: source.embeds
+      });
+    }
+
+    res.status(404).json({ error: 'Koi video source nahi mila', title });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`🚀 Unified Server running on port ${PORT}`);
+});
