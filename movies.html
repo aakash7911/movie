@@ -466,7 +466,10 @@
       </div>
       <div class="modal-foot">
         <div id="modalLangs" class="lang-switch"></div>
-        <div id="playerHint" class="hint"></div>
+        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+          <a id="openNewTabBtn" target="_blank" rel="noopener noreferrer" class="chip" style="display:none; text-decoration:none; background:var(--accent); border-color:var(--accent); color:#fff;">▶ Open Player in New Tab</a>
+          <div id="playerHint" class="hint"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -497,6 +500,7 @@
     const playerStatus = document.getElementById('playerStatus');
     const playerStatusText = document.getElementById('playerStatusText');
     const playerHint = document.getElementById('playerHint');
+    const openNewTabBtn = document.getElementById('openNewTabBtn');
     const closeModalBtn = document.getElementById('closeModal');
 
     async function loadMovies() {
@@ -662,6 +666,8 @@
         if (variant.embedUrl || variant.source === 'vcdnlare' || variant.source === 'embed') {
           const url = variant.embedUrl || `https://ww7.vcdnlare.com/v/${variant.id}`;
           console.log('Opening embed URL:', url);
+          openNewTabBtn.href = url;
+          openNewTabBtn.style.display = 'inline-block';
           videoPlayer.style.display = 'none';
           playerStatus.style.display = 'none';
           embedFrame.style.display = 'block';
@@ -751,6 +757,8 @@
       embedFrame.style.display = 'none';
       videoPlayer.style.display = 'block';
       playerStatus.style.display = '';
+      openNewTabBtn.style.display = 'none';
+      openNewTabBtn.removeAttribute('href');
     }
 
     function closeModal() {
