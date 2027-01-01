@@ -564,42 +564,35 @@ app.get('/proxy', async (req, res) => {
     const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
     res.setHeader('Access-Control-Allow-Origin', '*');
 
-    const isPlaylist =
-      targetUrl.includes('.m3u8') ||
-      targetUrl.includes('master.txt') ||
-      contentType.includes('mpegurl');
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    const isActuallyM3u8 = buffer.slice(0, 32).toString('utf8').trimStart().startsWith('#EXTM3U');
 
-    if (isPlaylist) {
-      const text = await upstream.text();
-      if (text.trim().startsWith('#EXTM3U')) {
-        const baseUrl = new URL(targetUrl);
-        const selfBase = `${getBaseUrl(req)}/proxy`;
+    if (isActuallyM3u8) {
+      const text = buffer.toString('utf8');
+      const baseUrl = new URL(targetUrl);
+      const selfBase = `${getBaseUrl(req)}/proxy`;
 
-        const rewritten = text
-          .split('\n')
-          .map(line => {
-            const trimmed = line.trim();
-            if (!trimmed) return line;
-            if (trimmed.startsWith('#')) {
-              return line.replace(/URI="([^"]+)"/g, (m, uri) => {
-                const abs = new URL(uri, baseUrl).href;
-                return `URI="${selfBase}?url=${encodeURIComponent(abs)}"`;
-              });
-            }
-            const abs = new URL(trimmed, baseUrl).href;
-            return `${selfBase}?url=${encodeURIComponent(abs)}`;
-          })
-          .join('\n');
+      const rewritten = text
+        .split('\n')
+        .map(line => {
+          const trimmed = line.trim();
+          if (!trimmed) return line;
+          if (trimmed.startsWith('#')) {
+            return line.replace(/URI="([^"]+)"/g, (m, uri) => {
+              const abs = new URL(uri, baseUrl).href;
+              return `URI="${selfBase}?url=${encodeURIComponent(abs)}"`;
+            });
+          }
+          const abs = new URL(trimmed, baseUrl).href;
+          return `${selfBase}?url=${encodeURIComponent(abs)}`;
+        })
+        .join('\n');
 
-        res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
-        return res.send(rewritten);
-      }
-      res.setHeader('Content-Type', contentType);
-      return res.send(text);
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+      return res.send(rewritten);
     }
 
     // Segments ko buffer karke bhejo (HTTP/2 Readable.fromWeb crash avoid karne ke liye)
-    const buffer = Buffer.from(await upstream.arrayBuffer());
     res.status(upstream.status);
     res.setHeader('Content-Type', contentType);
     if (upstream.headers.get('content-range')) {
