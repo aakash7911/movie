@@ -6,6 +6,18 @@ const path = require('path');
 const { Readable } = require('stream');
 
 const app = express();
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+app.use((req, res, next) => {
+  const blocked = /^\/(\.env|\.git|server\.js|package(-lock)?\.json|movie_data\.backup\.json|cf_profile|tb_profile|fix_embeds\.js)/i;
+  if (blocked.test(req.path)) return res.status(403).send('Forbidden');
+  next();
+});
 app.use(cors());
 app.use(express.json());
 app.use(express.static(__dirname));
@@ -546,6 +558,7 @@ app.get('/get-video', async (req, res) => {
 app.get('/proxy', async (req, res) => {
   const targetUrl = req.query.url;
   if (!targetUrl) return res.status(400).send('URL missing');
+  if (!/^https?:\/\//i.test(targetUrl)) return res.status(400).send('Invalid URL protocol');
 
   try {
     const isVcdn = targetUrl.includes('vcdnx.com') || targetUrl.includes('vcdnlare.com');

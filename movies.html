@@ -423,10 +423,6 @@
         <span class="search-icon">🔍</span>
         <input id="searchInput" type="search" placeholder="Search movies, series, year..." autocomplete="off" />
       </div>
-      <div id="apiPill" class="api-pill">
-        <span class="dot"></span>
-        <span id="apiText">Checking server...</span>
-      </div>
     </div>
   </header>
 
@@ -489,8 +485,6 @@
     const searchInput = document.getElementById('searchInput');
     const langFiltersEl = document.getElementById('langFilters');
     const loadMoreBtn = document.getElementById('loadMoreBtn');
-    const apiPill = document.getElementById('apiPill');
-    const apiText = document.getElementById('apiText');
 
     const modal = document.getElementById('playerModal');
     const modalTitle = document.getElementById('modalTitle');
@@ -525,8 +519,7 @@
     }
 
     function setApiState(online, text) {
-      apiPill.className = `api-pill ${online ? 'online' : 'offline'}`;
-      apiText.textContent = text;
+      // Status indicator removed for cleaner UI
     }
 
     function initCatalog(raw) {
