@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineStream — Movie Library</title>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --bg-soft: #131722;
+      --card: #161b28;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #f3f5fa;
+      --muted: #9aa3b5;
+      --accent: #e50914;
+      --accent-hover: #ff1f2c;
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top right, #1b1224 0%, var(--bg) 42%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(14px);
+      background: rgba(11, 13, 18, 0.82);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 14px var(--accent);
+    }
+
+    .search-wrap {
+      flex: 1;
+      min-width: 220px;
+      position: relative;
+    }
+
+    .search-wrap input {
+      width: 100%;
+      padding: 10px 14px 10px 38px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-soft);
+      color: var(--text);
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .search-wrap input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(229, 9, 20, 0.2);
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted);
+      font-size: 0.95rem;
+      pointer-events: none;
+    }
+
+    .api-pill {
+      font-size: 0.78rem;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .api-pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #eab308;
+    }
+    .api-pill.online .dot { background: #22c55e; }
+    .api-pill.offline .dot { background: #ef4444; }
+
+    /* Main Container */
+    main {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 24px 20px 60px;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-bottom: 22px;
+    }
+
+    .filters {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-soft);
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+      text-transform: capitalize;
+    }
+
+    .chip:hover { color: var(--text); border-color: rgba(255,255,255,0.22); }
+    .chip.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .stats {
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    /* Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .card:hover {
+      transform: translateY(-5px);
+      border-color: rgba(229, 9, 20, 0.55);
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    .poster-wrap {
+      position: relative;
+      aspect-ratio: 2 / 3;
+      background: #10131c;
+      overflow: hidden;
+    }
+
+    .poster-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.35s ease;
+    }
+
+    .card:hover .poster-wrap img {
+      transform: scale(1.06);
+    }
+
+    .play-overlay {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to top, rgba(0,0,0,0.75), transparent 55%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transition: opacity 0.22s ease;
+    }
+
+    .card:hover .play-overlay { opacity: 1; }
+
+    .play-btn-circle {
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      background: rgba(229, 9, 20, 0.92);
+      display: grid;
+      place-items: center;
+      font-size: 1.15rem;
+      color: #fff;
+      padding-left: 3px;
+      box-shadow: 0 6px 20px rgba(229, 9, 20, 0.45);
+    }
+
+    .badges {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: rgba(11, 13, 18, 0.82);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: #fff;
+    }
+
+    .card-body {
+      padding: 11px 12px 13px;
+    }
+
+    .card-title {
+      font-size: 0.9rem;
+      font-weight: 600;
+      line-height: 1.32;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .load-more-wrap {
+      text-align: center;
+      margin-top: 32px;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 12px 28px;
+      border-radius: 999px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.15s;
+    }
+
+    .btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
+
+    .empty {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--muted);
+    }
+
+    /* Player Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(0, 0, 0, 0.82);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 920px;
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    .modal-head {
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .modal-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    .close-btn {
+      background: rgba(255,255,255,0.08);
+      color: var(--text);
+      border: none;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      font-size: 1.2rem;
+      cursor: pointer;
+    }
+    .close-btn:hover { background: rgba(255,255,255,0.18); }
+
+    .player-area {
+      position: relative;
+      background: #000;
+      aspect-ratio: 16 / 9;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+
+    .player-status {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 20px;
+      text-align: center;
+      color: var(--muted);
+      background: rgba(0, 0, 0, 0.72);
+    }
+    .player-status.hidden { display: none; }
+
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid rgba(255,255,255,0.18);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .modal-foot {
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .lang-switch {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .hint {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    @media (max-width: 600px) {
+      .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+      .nav { padding: 12px 14px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        CineStream
+      </div>
+      <div class="search-wrap">
+        <span class="search-icon">🔍</span>
+        <input id="searchInput" type="search" placeholder="Search movies, series, year..." autocomplete="off" />
+      </div>
+      <div id="apiPill" class="api-pill">
+        <span class="dot"></span>
+        <span id="apiText">Checking server...</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <div id="langFilters" class="filters"></div>
+      <div id="stats" class="stats">Loading movies...</div>
+    </div>
+
+    <div id="movieGrid" class="grid"></div>
+
+    <div class="load-more-wrap">
+      <button id="loadMoreBtn" class="btn-primary" style="display:none;">Load More Movies</button>
+    </div>
+  </main>
+
+  <!-- Video Player Modal -->
+  <div id="playerModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <div id="modalTitle" class="modal-title">Movie Title</div>
+        <button id="closeModal" class="close-btn" aria-label="Close">&times;</button>
+      </div>
+      <div class="player-area">
+        <video id="videoPlayer" controls playsinline></video>
+        <div id="playerStatus" class="player-status">
+          <div class="spinner"></div>
+          <div id="playerStatusText">Loading stream...</div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <div id="modalLangs" class="lang-switch"></div>
+        <div id="playerHint" class="hint"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PAGE_SIZE = 48;
+    const API_BASE = window.location.origin.startsWith('http') ? window.location.origin : 'http://localhost:3000';
+
+    let allMovies = [];
+    let filteredMovies = [];
+    let visibleCount = PAGE_SIZE;
+    let activeLang = 'all';
+    let hlsInstance = null;
+
+    const gridEl = document.getElementById('movieGrid');
+    const statsEl = document.getElementById('stats');
+    const searchInput = document.getElementById('searchInput');
+    const langFiltersEl = document.getElementById('langFilters');
+    const loadMoreBtn = document.getElementById('loadMoreBtn');
+    const apiPill = document.getElementById('apiPill');
+    const apiText = document.getElementById('apiText');
+
+    const modal = document.getElementById('playerModal');
+    const modalTitle = document.getElementById('modalTitle');
+    const modalLangs = document.getElementById('modalLangs');
+    const videoPlayer = document.getElementById('videoPlayer');
+    const playerStatus = document.getElementById('playerStatus');
+    const playerStatusText = document.getElementById('playerStatusText');
+    const playerHint = document.getElementById('playerHint');
+    const closeModalBtn = document.getElementById('closeModal');
+
+    async function loadMovies() {
+      try {
+        const res = await fetch(`${API_BASE}/movies`);
+        if (!res.ok) throw new Error('API unavailable');
+        const data = await res.json();
+        setApiState(true, 'server.js connected');
+        initCatalog(data);
+      } catch {
+        try {
+          const fallback = await fetch('./movie_data.json');
+          const data = await fallback.json();
+          setApiState(false, 'Offline JSON mode');
+          initCatalog(data);
+        } catch (err) {
+          setApiState(false, 'Data load failed');
+          statsEl.textContent = 'movie_data.json load nahi hui.';
+          gridEl.innerHTML = `<div class="empty"><h3>Movies load nahi ho paayin</h3><p>Server start karein: <code>node server.js</code></p></div>`;
+        }
+      }
+    }
+
+    function setApiState(online, text) {
+      apiPill.className = `api-pill ${online ? 'online' : 'offline'}`;
+      apiText.textContent = text;
+    }
+
+    function initCatalog(raw) {
+      allMovies = Object.entries(raw).map(([title, versions]) => ({
+        title,
+        versions: Array.isArray(versions) ? versions : []
+      }));
+
+      const langSet = new Set(['all']);
+      allMovies.forEach(m => m.versions.forEach(v => {
+        if (v.language) langSet.add(v.language.toLowerCase());
+      }));
+
+      langFiltersEl.innerHTML = '';
+      [...langSet].forEach(lang => {
+        const btn = document.createElement('button');
+        btn.className = `chip ${lang === activeLang ? 'active' : ''}`;
+        btn.textContent = lang === 'all' ? 'All Languages' : lang;
+        btn.onclick = () => {
+          activeLang = lang;
+          visibleCount = PAGE_SIZE;
+          document.querySelectorAll('#langFilters .chip').forEach(c => c.classList.remove('active'));
+          btn.classList.add('active');
+          applyFilters();
+        };
+        langFiltersEl.appendChild(btn);
+      });
+
+      applyFilters();
+    }
+
+    function applyFilters() {
+      const q = searchInput.value.trim().toLowerCase();
+      filteredMovies = allMovies.filter(movie => {
+        const matchesLang = activeLang === 'all' || movie.versions.some(v => (v.language || '').toLowerCase() === activeLang);
+        const matchesQuery = !q || movie.title.toLowerCase().includes(q);
+        return matchesLang && matchesQuery;
+      });
+      renderGrid();
+    }
+
+    function renderGrid() {
+      const slice = filteredMovies.slice(0, visibleCount);
+      statsEl.textContent = `${filteredMovies.length} movies`;
+
+      if (!slice.length) {
+        gridEl.innerHTML = `<div class="empty"><h3>Koi movie nahi mili</h3><p>Doosra naam search karke dekhein.</p></div>`;
+        loadMoreBtn.style.display = 'none';
+        return;
+      }
+
+      gridEl.innerHTML = slice.map((movie, idx) => {
+        const preferred = movie.versions.find(v => (v.language || '').toLowerCase() === activeLang) || movie.versions[0] || {};
+        const thumb = preferred.thumbnail ? (preferred.thumbnail.startsWith('http') ? preferred.thumbnail : `.${preferred.thumbnail}`) : '';
+        const langs = [...new Set(movie.versions.map(v => v.language).filter(Boolean))];
+        return `
+          <article class="card" data-idx="${idx}">
+            <div class="poster-wrap">
+              <img src="${thumb}" alt="${escapeHtml(movie.title)}" loading="lazy" onerror="this.style.opacity='0.15'" />
+              <div class="badges">
+                ${langs.map(l => `<span class="badge">${escapeHtml(l)}</span>`).join('')}
+              </div>
+              <div class="play-overlay">
+                <div class="play-btn-circle">▶</div>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="card-title">${escapeHtml(movie.title)}</div>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      gridEl.querySelectorAll('.card').forEach(card => {
+        card.onclick = () => openMovie(filteredMovies[Number(card.dataset.idx)]);
+      });
+
+      loadMoreBtn.style.display = visibleCount < filteredMovies.length ? 'inline-block' : 'none';
+    }
+
+    function openMovie(movie) {
+      modalTitle.textContent = movie.title;
+      modal.classList.add('open');
+      modalLangs.innerHTML = '';
+
+      const versions = movie.versions || [];
+      if (!versions.length) {
+        showStatus('Is movie ka koi video link available nahi hai.', false);
+        return;
+      }
+
+      let current = versions.find(v => (v.language || '').toLowerCase() === activeLang) || versions[0];
+
+      versions.forEach(ver => {
+        const btn = document.createElement('button');
+        btn.className = `chip ${ver === current ? 'active' : ''}`;
+        btn.textContent = ver.language || 'Default';
+        btn.onclick = () => {
+          document.querySelectorAll('#modalLangs .chip').forEach(c => c.classList.remove('active'));
+          btn.classList.add('active');
+          playVersion(ver);
+        };
+        modalLangs.appendChild(btn);
+      });
+
+      playVersion(current);
+    }
+
+    async function playVersion(ver) {
+      stopPlayer();
+      showStatus(`Stream fetch ho raha hai (${ver.language || 'default'})...`, true);
+      playerHint.textContent = ver.id ? `ID: ${ver.id}` : '';
+
+      try {
+        const res = await fetch(`${API_BASE}/get-video?id=${encodeURIComponent(ver.id)}`);
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || 'Stream error');
+
+        const rawUrl = data.streamUrl || data.url || data.hlsUrl || data.m3u8 || (data.sources && data.sources[0] && data.sources[0].url);
+        if (!rawUrl) throw new Error('Stream URL response mein nahi mili.');
+
+        const playableUrl = rawUrl.startsWith('/') ? `${API_BASE}${rawUrl}` : rawUrl;
+        attachStream(playableUrl);
+      } catch (err) {
+        showStatus(`Play nahi ho paaya: ${err.message}. Ensure server.js chal raha hai.`, false);
+      }
+    }
+
+    function attachStream(url) {
+      if (Hls.isSupported() && url.includes('.m3u8')) {
+        hlsInstance = new Hls();
+        hlsInstance.loadSource(url);
+        hlsInstance.attachMedia(videoPlayer);
+        hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+          playerStatus.classList.add('hidden');
+          videoPlayer.play().catch(() => {});
+        });
+        hlsInstance.on(Hls.Events.ERROR, (_, data) => {
+          if (data.fatal) showStatus('Video stream error aaya.', false);
+        });
+      } else {
+        videoPlayer.src = url;
+        videoPlayer.oncanplay = () => {
+          playerStatus.classList.add('hidden');
+          videoPlayer.play().catch(() => {});
+        };
+        videoPlayer.onerror = () => showStatus('Video play nahi ho paaya.', false);
+      }
+    }
+
+    function showStatus(msg, spinning) {
+      playerStatus.classList.remove('hidden');
+      playerStatus.querySelector('.spinner').style.display = spinning ? 'block' : 'none';
+      playerStatusText.textContent = msg;
+    }
+
+    function stopPlayer() {
+      if (hlsInstance) {
+        hlsInstance.destroy();
+        hlsInstance = null;
+      }
+      videoPlayer.pause();
+      videoPlayer.removeAttribute('src');
+      videoPlayer.load();
+    }
+
+    function closeModal() {
+      stopPlayer();
+      modal.classList.remove('open');
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+    }
+
+    searchInput.addEventListener('input', () => {
+      visibleCount = PAGE_SIZE;
+      applyFilters();
+    });
+
+    loadMoreBtn.addEventListener('click', () => {
+      visibleCount += PAGE_SIZE;
+      renderGrid();
+    });
+
+    closeModalBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal.classList.contains('open')) closeModal(); });
+
+    loadMovies();
+  </script>
+</body>
+</html>
