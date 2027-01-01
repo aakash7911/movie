@@ -399,6 +399,50 @@ app.get('/movies', (req, res) => {
   res.json(loadJsonFile(MOVIE_DATA_FILE, {}));
 });
 
+// 1b. Unified search endpoint (movie_data.json + terabox_data.json)
+app.get('/search', (req, res) => {
+  const q = (req.query.q || '').trim().toLowerCase();
+  const lang = (req.query.lang || '').trim().toLowerCase();
+  const filterLang = lang && lang !== 'all' ? lang : '';
+
+  const grouped = {};
+
+  const movieData = loadJsonFile(MOVIE_DATA_FILE, {});
+  for (const [title, variants] of Object.entries(movieData)) {
+    if (q && !title.toLowerCase().includes(q)) continue;
+    const list = Array.isArray(variants) ? variants : [];
+    const matched = filterLang
+      ? list.filter(v => (v.language || '').toLowerCase() === filterLang)
+      : list;
+    if (matched.length > 0) {
+      grouped[title] = matched.map(v => ({
+        ...v,
+        source: v.source || (v.embedUrl ? 'embed' : 'streamvin')
+      }));
+    }
+  }
+
+  const teraboxData = loadJsonFile(TERABOX_DATA_FILE, []);
+  if (Array.isArray(teraboxData)) {
+    for (const item of teraboxData) {
+      const title = (item.name || '').trim();
+      if (!title) continue;
+      if (q && !title.toLowerCase().includes(q)) continue;
+      const itemLang = (item.language || 'hindi').toLowerCase();
+      if (filterLang && itemLang !== filterLang) continue;
+      if (!grouped[title]) grouped[title] = [];
+      grouped[title].push({
+        source: 'terabox',
+        language: item.language || 'hindi',
+        thumbnail: item.thumbnail || null,
+        shareUrl: item.shareUrl
+      });
+    }
+  }
+
+  res.json(grouped);
+});
+
 // 2. terabox_data.json endpoints
 app.get('/terabox-list', (req, res) => {
   res.json(loadJsonFile(TERABOX_DATA_FILE, []));

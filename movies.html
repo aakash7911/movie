@@ -452,6 +452,7 @@
       </div>
       <div class="player-area">
         <video id="videoPlayer" controls playsinline></video>
+        <iframe id="embedPlayer" style="display:none;width:100%;height:100%;border:0;" allowfullscreen allow="autoplay; fullscreen"></iframe>
         <div id="playerStatus" class="player-status">
           <div class="spinner"></div>
           <div id="playerStatusText">Loading stream...</div>
@@ -486,6 +487,7 @@
     const modalTitle = document.getElementById('modalTitle');
     const modalLangs = document.getElementById('modalLangs');
     const videoPlayer = document.getElementById('videoPlayer');
+    const embedPlayer = document.getElementById('embedPlayer');
     const playerStatus = document.getElementById('playerStatus');
     const playerStatusText = document.getElementById('playerStatusText');
     const playerHint = document.getElementById('playerHint');
@@ -493,7 +495,7 @@
 
     async function loadMovies() {
       try {
-        const res = await fetch(`${API_BASE}/movies`);
+        const res = await fetch(`${API_BASE}/search`);
         if (!res.ok) throw new Error('API unavailable');
         const data = await res.json();
         setApiState(true, 'server.js connected');
@@ -568,13 +570,21 @@
 
       gridEl.innerHTML = slice.map((movie, idx) => {
         const preferred = movie.versions.find(v => (v.language || '').toLowerCase() === activeLang) || movie.versions[0] || {};
-        const thumb = preferred.thumbnail ? (preferred.thumbnail.startsWith('http') ? preferred.thumbnail : `.${preferred.thumbnail}`) : '';
+        const thumb = preferred.thumbnail
+          ? (preferred.thumbnail.startsWith('http') ? preferred.thumbnail : `${API_BASE}${preferred.thumbnail.startsWith('/') ? '' : '/'}${preferred.thumbnail}`)
+          : '';
         const langs = [...new Set(movie.versions.map(v => v.language).filter(Boolean))];
+        const srcTag = preferred.source === 'terabox'
+          ? 'TERABOX'
+          : (preferred.embedUrl || preferred.source === 'vcdnlare' || preferred.source === 'embed')
+            ? 'EMBED'
+            : 'HLS';
         return `
           <article class="card" data-idx="${idx}">
             <div class="poster-wrap">
               <img src="${thumb}" alt="${escapeHtml(movie.title)}" loading="lazy" onerror="this.style.opacity='0.15'" />
               <div class="badges">
+                <span class="badge" style="background:rgba(229,9,20,0.88);">${srcTag}</span>
                 ${langs.map(l => `<span class="badge">${escapeHtml(l)}</span>`).join('')}
               </div>
               <div class="play-overlay">
@@ -615,36 +625,63 @@
         btn.onclick = () => {
           document.querySelectorAll('#modalLangs .chip').forEach(c => c.classList.remove('active'));
           btn.classList.add('active');
-          playVersion(ver);
+          playVariant(ver);
         };
         modalLangs.appendChild(btn);
       });
 
-      playVersion(current);
+      playVariant(current);
     }
 
-    async function playVersion(ver) {
+    async function playVariant(variant) {
       stopPlayer();
-      showStatus(`Stream fetch ho raha hai (${ver.language || 'default'})...`, true);
-      playerHint.textContent = ver.id ? `ID: ${ver.id}` : '';
+      showStatus(`Stream fetch ho raha hai (${variant.language || 'default'})...`, true);
+      playerHint.textContent = variant.id ? `ID: ${variant.id}` : (variant.shareUrl ? 'Source: TeraBox' : '');
 
       try {
-        const res = await fetch(`${API_BASE}/get-video?id=${encodeURIComponent(ver.id)}`);
+        // 1. TeraBox source
+        if (variant.source === 'terabox' && variant.shareUrl) {
+          const res = await fetch(`${API_BASE}/get-terabox?url=${encodeURIComponent(variant.shareUrl)}`);
+          const data = await res.json();
+          if (!res.ok || data.error) throw new Error(data.error || 'TeraBox resolve failed');
+          const rawUrl = data.m3u8Url || data.directUrl || data.dlink;
+          if (!rawUrl) throw new Error('TeraBox stream URL nahi mili.');
+          const ref = data.referer || 'https://www.1024tera.com';
+          const proxied = `${API_BASE}/tb-proxy?url=${encodeURIComponent(rawUrl)}&ref=${encodeURIComponent(ref)}`;
+          attachStream(proxied, rawUrl.includes('.m3u8') || data.playerType === 'hls');
+          return;
+        }
+
+        // 2. Vcdnlare / Embed iframe source
+        if (variant.embedUrl || variant.source === 'vcdnlare' || variant.source === 'embed') {
+          const iframeSrc = variant.embedUrl || `https://ww7.vcdnlare.com/v/${variant.id}`;
+          videoPlayer.style.display = 'none';
+          embedPlayer.style.display = 'block';
+          embedPlayer.src = iframeSrc;
+          playerStatus.classList.add('hidden');
+          return;
+        }
+
+        // 3. Streamvin HLS source (default)
+        const res = await fetch(`${API_BASE}/get-video?id=${encodeURIComponent(variant.id)}`);
         const data = await res.json();
         if (!res.ok || data.error) throw new Error(data.error || 'Stream error');
 
-        const rawUrl = data.streamUrl || data.url || data.hlsUrl || data.m3u8 || (data.sources && data.sources[0] && data.sources[0].url);
+        const rawUrl = data.securedLink || data.streamUrl || data.url || data.hlsUrl || data.m3u8;
         if (!rawUrl) throw new Error('Stream URL response mein nahi mili.');
 
-        const playableUrl = rawUrl.startsWith('/') ? `${API_BASE}${rawUrl}` : rawUrl;
-        attachStream(playableUrl);
+        const playableUrl = `${API_BASE}/proxy?url=${encodeURIComponent(rawUrl)}`;
+        attachStream(playableUrl, true);
       } catch (err) {
         showStatus(`Play nahi ho paaya: ${err.message}. Ensure server.js chal raha hai.`, false);
       }
     }
 
-    function attachStream(url) {
-      if (Hls.isSupported() && url.includes('.m3u8')) {
+    function attachStream(url, forceHls = false) {
+      embedPlayer.style.display = 'none';
+      embedPlayer.src = '';
+      videoPlayer.style.display = 'block';
+      if (Hls.isSupported() && (forceHls || url.includes('.m3u8'))) {
         hlsInstance = new Hls();
         hlsInstance.loadSource(url);
         hlsInstance.attachMedia(videoPlayer);
@@ -679,6 +716,9 @@
       videoPlayer.pause();
       videoPlayer.removeAttribute('src');
       videoPlayer.load();
+      embedPlayer.src = '';
+      embedPlayer.style.display = 'none';
+      videoPlayer.style.display = 'block';
     }
 
     function closeModal() {
