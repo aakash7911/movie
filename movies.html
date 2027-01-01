@@ -662,16 +662,30 @@
           return;
         }
 
-        // 2. Vcdnlare / Embed iframe source
+        // 2. Vcdnlare / Embed source (extract HLS first, fallback to iframe + new tab)
         if (variant.embedUrl || variant.source === 'vcdnlare' || variant.source === 'embed') {
-          const url = variant.embedUrl || `https://ww7.vcdnlare.com/v/${variant.id}`;
-          console.log('Opening embed URL:', url);
-          openNewTabBtn.href = url;
+          const fallbackUrl = variant.embedUrl || `https://ww7.vcdnlare.com/v/${variant.id}`;
+          const isVcdn = variant.source === 'vcdnlare' || fallbackUrl.includes('vcdnlare');
+          if (isVcdn && variant.id) {
+            try {
+              const res = await fetch(`${API_BASE}/vcdn-embed?id=${encodeURIComponent(variant.id)}`);
+              const data = await res.json();
+              if (res.ok && data.ok && data.url) {
+                const proxied = `${API_BASE}/proxy?url=${encodeURIComponent(data.url)}&ref=${encodeURIComponent('https://ww7.vcdnlare.com/')}`;
+                attachStream(proxied, true);
+                return;
+              }
+            } catch (e) {
+              console.warn('vcdn-embed failed, falling back to iframe:', e.message);
+            }
+          }
+          console.log('Opening embed URL:', fallbackUrl);
+          openNewTabBtn.href = fallbackUrl;
           openNewTabBtn.style.display = 'inline-block';
           videoPlayer.style.display = 'none';
           playerStatus.style.display = 'none';
           embedFrame.style.display = 'block';
-          embedFrame.src = url;
+          embedFrame.src = fallbackUrl;
           return;
         }
 

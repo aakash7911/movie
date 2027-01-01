@@ -548,10 +548,15 @@ app.get('/proxy', async (req, res) => {
   if (!targetUrl) return res.status(400).send('URL missing');
 
   try {
+    const isVcdn = targetUrl.includes('vcdnx.com') || targetUrl.includes('vcdnlare.com');
+    const customRef = req.query.ref || (isVcdn ? 'https://ww7.vcdnlare.com/' : 'https://streamvin.com/');
+    let refOrigin = 'https://streamvin.com';
+    try { refOrigin = new URL(customRef).origin; } catch {}
+
     const headers = {
       'User-Agent': DEFAULT_UA,
-      'Referer': 'https://streamvin.com/',
-      'Origin': 'https://streamvin.com'
+      'Referer': `${refOrigin}/`,
+      'Origin': refOrigin
     };
     if (req.headers.range) headers['Range'] = req.headers.range;
 
@@ -571,6 +576,7 @@ app.get('/proxy', async (req, res) => {
       const text = buffer.toString('utf8');
       const baseUrl = new URL(targetUrl);
       const selfBase = `${getBaseUrl(req)}/proxy`;
+      const refSuffix = req.query.ref ? `&ref=${encodeURIComponent(req.query.ref)}` : '';
 
       const rewritten = text
         .split('\n')
@@ -580,11 +586,11 @@ app.get('/proxy', async (req, res) => {
           if (trimmed.startsWith('#')) {
             return line.replace(/URI="([^"]+)"/g, (m, uri) => {
               const abs = new URL(uri, baseUrl).href;
-              return `URI="${selfBase}?url=${encodeURIComponent(abs)}"`;
+              return `URI="${selfBase}?url=${encodeURIComponent(abs)}${refSuffix}"`;
             });
           }
           const abs = new URL(trimmed, baseUrl).href;
-          return `${selfBase}?url=${encodeURIComponent(abs)}`;
+          return `${selfBase}?url=${encodeURIComponent(abs)}${refSuffix}`;
         })
         .join('\n');
 
@@ -603,6 +609,35 @@ app.get('/proxy', async (req, res) => {
   } catch (err) {
     console.error('❌ PROXY 500:', err.message, '| URL:', targetUrl);
     return res.status(500).send(`Proxy error: ${err.message}`);
+  }
+});
+
+// 6b. Vcdnlare direct HLS extractor
+app.get('/vcdn-embed', async (req, res) => {
+  const id = (req.query.id || '').trim();
+  if (!id) return res.status(400).json({ ok: false, error: 'Missing id parameter' });
+
+  try {
+    const pageUrl = `https://ww7.vcdnlare.com/v/${encodeURIComponent(id)}`;
+    const upstream = await fetch(pageUrl, {
+      headers: {
+        'User-Agent': DEFAULT_UA,
+        Referer: 'https://www.5movierulz.equipment/'
+      }
+    });
+    if (!upstream.ok) {
+      return res.status(upstream.status).json({ ok: false, error: `Upstream HTTP ${upstream.status}` });
+    }
+    const html = await upstream.text();
+    const sourceMatch = html.match(/<source[^>]*src=["']([^"']+)["']/i);
+    if (!sourceMatch || !sourceMatch[1]) {
+      return res.status(404).json({ ok: false, error: 'Stream URL not found in vcdnlare HTML' });
+    }
+    const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const title = titleMatch ? titleMatch[1].trim() : '';
+    return res.json({ ok: true, url: sourceMatch[1], title });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
   }
 });
 
