@@ -382,6 +382,10 @@ async function handleStreamProxy(req, res, { targetUrl, refOrigin, useTeraCookie
 
 // Health check
 app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'movies.html'));
+});
+
+app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
     service: 'Unified Movie & TeraBox Backend',
