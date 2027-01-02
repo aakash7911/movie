@@ -207,11 +207,11 @@ function extractShortUrl(urlStr) {
 function getTeraBaseDomain(urlStr) {
   try {
     const host = new URL(urlStr).hostname;
-    if (host.includes('1024tera')) return 'https://www.1024tera.com';
+    if (host.includes('1024tera')) return 'https://dm.1024tera.com';
     if (host.includes('terabox')) return 'https://www.terabox.com';
     return `https://${host}`;
   } catch {
-    return 'https://www.1024tera.com';
+    return 'https://dm.1024tera.com';
   }
 }
 
@@ -271,9 +271,15 @@ async function resolveTeraBoxDirect(shareUrl) {
     }
   });
 
-  const listJson = await listRes.json();
+  const listText = await listRes.text();
+  let listJson;
+  try {
+    listJson = JSON.parse(listText);
+  } catch {
+    throw new Error(`TeraBox ne JSON nahi diya (HTTP ${listRes.status}): ${listText.slice(0, 120)}`);
+  }
   if (listJson.errno !== 0 || !listJson.list || listJson.list.length === 0) {
-    throw new Error(`TeraBox API error (errno: ${listJson.errno}) — TERABOX_COOKIE check karo`);
+    throw new Error(`TeraBox API error (errno: ${listJson.errno}, msg: ${listJson.errmsg || 'none'})`);
   }
 
   const file = listJson.list[0];
