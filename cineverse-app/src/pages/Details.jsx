@@ -10,6 +10,15 @@ import SmartImage from '../components/SmartImage';
 import PlayerModal from '../components/PlayerModal';
 import { ErrorState } from '../components/States';
 
+function getOptionLabel(versions, idx) {
+  const v = versions[idx];
+  const base = v?.language || 'Default';
+  const dupCount = versions.filter((x) => x.language === base).length;
+  if (dupCount <= 1) return base;
+  const occ = versions.slice(0, idx + 1).filter((x) => x.language === base).length;
+  return `${base} ${occ}`;
+}
+
 export default function Details({ type }) {
   const { id } = useParams();
   const { data: item, loading, error, retry } = useAsync(() => api.details(type, id), [type, id]);
@@ -50,9 +59,6 @@ export default function Details({ type }) {
         </div>
         <div className="min-w-0 max-w-2xl md:pt-16">
           <div className="mb-3 flex flex-wrap gap-2">
-            <span className="rounded-full bg-accent px-3 py-1 text-xs font-semibold uppercase text-white">
-              {item.sourceBadge}
-            </span>
             {item.quality && (
               <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase">
                 {item.quality}
@@ -68,7 +74,7 @@ export default function Details({ type }) {
             {item.languages.length > 0 && (
               <span>{item.languages.map((l) => LANGUAGES[l] || l).join(', ')}</span>
             )}
-            <span>{item.versions.length} playable server{item.versions.length === 1 ? '' : 's'}</span>
+            <span>{item.versions.length} option{item.versions.length === 1 ? '' : 's'} available</span>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             {item.genres.map((name, i) => (
@@ -91,18 +97,18 @@ export default function Details({ type }) {
           {item.versions.length > 1 && (
             <div className="mt-6">
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-                Available Languages &amp; Servers
+                Available Languages
               </p>
               <div className="flex flex-wrap gap-2">
                 {item.versions.map((v, idx) => (
                   <button
-                    key={`${v.source}-${v.language}-${idx}`}
+                    key={idx}
                     type="button"
                     onClick={() => openPlay(v)}
                     className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-2 text-xs font-semibold uppercase text-white transition hover:bg-accent"
                   >
                     <Play size={12} fill="currentColor" />
-                    {v.language || 'default'} · {v.sourceTag}
+                    {getOptionLabel(item.versions, idx)}
                     {v.quality ? ` · ${v.quality}` : ''}
                   </button>
                 ))}

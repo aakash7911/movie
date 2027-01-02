@@ -32,7 +32,6 @@ export default function Explore() {
     genre: get('genre'),
     year: get('year'),
     language: get('language'),
-    source: get('source'),
     sort: get('sort', 'popularity'),
   };
   const query = get('q');
@@ -66,16 +65,7 @@ export default function Explore() {
   );
 
   const refine = (items) =>
-    !debounced
-      ? items
-      : items.filter(
-          (m) =>
-            (!filters.genre || m.genreIds.includes(filters.genre)) &&
-            (!filters.source ||
-              (filters.source === 'terabox' && m.hasTera) ||
-              (filters.source === 'hls' && m.hasStreamvin) ||
-              (filters.source === 'embed' && m.hasVcdn)),
-        );
+    !debounced ? items : items.filter((m) => !filters.genre || m.genreIds.includes(filters.genre));
 
   const heading =
     filters.type === 'tv'
@@ -119,17 +109,6 @@ export default function Explore() {
           value={filters.language}
           onChange={(v) => set('language', v)}
           options={[['', 'All Languages'], ...Object.entries(LANGUAGES)]}
-        />
-        <Select
-          label="Source"
-          value={filters.source}
-          onChange={(v) => set('source', v)}
-          options={[
-            ['', 'All Sources'],
-            ['hls', 'HLS Direct (Streamvin)'],
-            ['embed', 'HD HLS (Vcdnlare)'],
-            ['terabox', 'TeraBox'],
-          ]}
         />
         <Select
           label="Release year"

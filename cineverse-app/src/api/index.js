@@ -8,7 +8,7 @@ export const COLLECTIONS = {
   hindi: 'Hindi Movies',
   telugu: 'Telugu Movies',
   tamil: 'Tamil Movies',
-  terabox: 'TeraBox Collection',
+  featured: 'Featured Collection',
   series: 'Web Series & Seasons',
   english: 'Hollywood & English',
   south: 'Malayalam & Kannada',

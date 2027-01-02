@@ -64,9 +64,6 @@ export default function Hero({ items, onPlay }) {
         transition={{ duration: 0.7, delay: 0.2 }}
       >
         <div className="mb-3 flex flex-wrap gap-2">
-          <span className="rounded-full bg-accent px-3 py-1 text-xs font-semibold uppercase tracking-wide text-white">
-            {item.sourceBadge}
-          </span>
           {item.quality && (
             <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase backdrop-blur">
               {item.quality}

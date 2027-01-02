@@ -4,6 +4,15 @@ import Hls from 'hls.js';
 import { ExternalLink, Loader2, X } from 'lucide-react';
 import { API_BASE } from '../api';
 
+function getOptionLabel(versions, idx) {
+  const v = versions[idx];
+  const base = v?.language || 'Default';
+  const dupCount = versions.filter((x) => x.language === base).length;
+  if (dupCount <= 1) return base;
+  const occ = versions.slice(0, idx + 1).filter((x) => x.language === base).length;
+  return `${base} ${occ}`;
+}
+
 export default function PlayerModal({ item, initialVariant = null, onClose }) {
   const closeButton = useRef(null);
   const videoRef = useRef(null);
@@ -16,9 +25,9 @@ export default function PlayerModal({ item, initialVariant = null, onClose }) {
     return found >= 0 ? found : 0;
   });
   const [status, setStatus] = useState('loading'); // loading | playing | embed | error
-  const [message, setMessage] = useState('Loading stream…');
+  const [message, setMessage] = useState('Loading video…');
   const [embedUrl, setEmbedUrl] = useState('');
-  const [newTabUrl, setNewTabUrl] = useState('');
+  const [fallbackLink, setFallbackLink] = useState('');
 
   const activeVariant = versions[selectedIdx] || null;
 
@@ -33,7 +42,7 @@ export default function PlayerModal({ item, initialVariant = null, onClose }) {
       videoRef.current.load();
     }
     setEmbedUrl('');
-    setNewTabUrl('');
+    setFallbackLink('');
   };
 
   useEffect(() => {
@@ -89,7 +98,7 @@ export default function PlayerModal({ item, initialVariant = null, onClose }) {
             return;
           }
           setStatus('error');
-          setMessage(`Video stream error: ${data.type} (${data.details})`);
+          setMessage('Unable to play this video right now. Please try another option.');
         });
       } else {
         video.src = url;
@@ -101,7 +110,7 @@ export default function PlayerModal({ item, initialVariant = null, onClose }) {
         video.onerror = () => {
           if (cancelled) return;
           setStatus('error');
-          setMessage('Video play nahi ho paaya.');
+          setMessage('Unable to play this video right now. Please try another option.');
         };
       }
     };
@@ -110,34 +119,32 @@ export default function PlayerModal({ item, initialVariant = null, onClose }) {
       stopPlayback();
       if (!activeVariant) {
         setStatus('error');
-        setMessage('Is movie ka koi playable link available nahi hai.');
+        setMessage('Video not available right now.');
         return;
       }
 
       setStatus('loading');
-      setMessage(`Stream fetch ho raha hai (${activeVariant.language || 'default'})…`);
+      setMessage(`Loading ${activeVariant.language || 'video'}…`);
 
       try {
-        // 1. TeraBox
         if (activeVariant.source === 'terabox' && activeVariant.shareUrl) {
-          setNewTabUrl(activeVariant.shareUrl);
+          setFallbackLink(activeVariant.shareUrl);
           const res = await fetch(`${API_BASE}/get-terabox?url=${encodeURIComponent(activeVariant.shareUrl)}`);
           const data = await res.json();
           if (cancelled) return;
-          if (!res.ok || data.error) throw new Error(data.error || 'TeraBox resolve failed');
+          if (!res.ok || data.error) throw new Error('Unable to load video');
           const rawUrl = data.m3u8Url || data.directUrl || data.dlink;
-          if (!rawUrl) throw new Error('TeraBox stream URL nahi mili.');
+          if (!rawUrl) throw new Error('Unable to load video');
           const ref = data.referer || 'https://dm.1024tera.com';
           const proxied = `${API_BASE}/tb-proxy?url=${encodeURIComponent(rawUrl)}&ref=${encodeURIComponent(ref)}`;
           attachStream(proxied, rawUrl.includes('.m3u8') || data.playerType === 'hls');
           return;
         }
 
-        // 2. Vcdnlare / Embed
         if (activeVariant.embedUrl || activeVariant.source === 'vcdnlare' || activeVariant.source === 'embed') {
           const fallbackUrl = activeVariant.embedUrl || `https://ww7.vcdnlare.com/v/${activeVariant.id}`;
           const isVcdn = activeVariant.source === 'vcdnlare' || fallbackUrl.includes('vcdnlare');
-          setNewTabUrl(fallbackUrl);
+          setFallbackLink(fallbackUrl);
 
           if (isVcdn && activeVariant.id) {
             try {
@@ -149,7 +156,7 @@ export default function PlayerModal({ item, initialVariant = null, onClose }) {
                 return;
               }
             } catch {
-              // Fall back to iframe
+              // Fall back to embedded frame
             }
           }
 
@@ -159,19 +166,18 @@ export default function PlayerModal({ item, initialVariant = null, onClose }) {
           return;
         }
 
-        // 3. Streamvin HLS (default)
         const res = await fetch(`${API_BASE}/get-video?id=${encodeURIComponent(activeVariant.id)}`);
         const data = await res.json();
         if (cancelled) return;
-        if (!res.ok || data.error) throw new Error(data.error || 'Stream error');
+        if (!res.ok || data.error) throw new Error('Unable to load video');
         const rawUrl = data.securedLink || data.streamUrl || data.url || data.hlsUrl || data.m3u8;
-        if (!rawUrl) throw new Error('Stream URL response mein nahi mili.');
+        if (!rawUrl) throw new Error('Unable to load video');
         const playableUrl = `${API_BASE}/proxy?url=${encodeURIComponent(rawUrl)}`;
         attachStream(playableUrl, true);
-      } catch (err) {
+      } catch {
         if (cancelled) return;
         setStatus('error');
-        setMessage(err.message || 'Play nahi ho paaya.');
+        setMessage('Unable to play this video right now. Please try another option.');
       }
     };
 
@@ -200,10 +206,10 @@ export default function PlayerModal({ item, initialVariant = null, onClose }) {
       >
         <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
           <div className="min-w-0">
-            <p className="truncate font-display text-base font-semibold md:text-lg">{item.rawTitle || item.title}</p>
+            <p className="truncate font-display text-base font-semibold md:text-lg">{item.title}</p>
             {activeVariant && (
               <p className="text-xs uppercase tracking-wide text-muted">
-                {activeVariant.sourceTag} · {activeVariant.language || 'default'}
+                {getOptionLabel(versions, selectedIdx)}
                 {activeVariant.quality ? ` · ${activeVariant.quality}` : ''}
               </p>
             )}
@@ -240,15 +246,15 @@ export default function PlayerModal({ item, initialVariant = null, onClose }) {
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center">
               {status === 'loading' && <Loader2 size={32} className="animate-spin text-accent" />}
               <p className="max-w-md text-sm text-zinc-200">{message}</p>
-              {status === 'error' && newTabUrl && (
+              {status === 'error' && fallbackLink && (
                 <a
-                  href={newTabUrl}
+                  href={fallbackLink}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white hover:bg-red-600"
                 >
                   <ExternalLink size={15} />
-                  Open in New Tab
+                  Open Player
                 </a>
               )}
             </div>
@@ -259,7 +265,7 @@ export default function PlayerModal({ item, initialVariant = null, onClose }) {
           <div className="flex flex-wrap gap-2">
             {versions.map((v, idx) => (
               <button
-                key={`${v.source}-${v.language}-${idx}`}
+                key={idx}
                 type="button"
                 onClick={() => setSelectedIdx(idx)}
                 className={`rounded-full px-3.5 py-1.5 text-xs font-semibold uppercase transition ${
@@ -268,13 +274,13 @@ export default function PlayerModal({ item, initialVariant = null, onClose }) {
                     : 'bg-white/10 text-zinc-200 hover:bg-white/20'
                 }`}
               >
-                {v.language || 'default'} · {v.sourceTag}
+                {getOptionLabel(versions, idx)}
               </button>
             ))}
           </div>
-          {newTabUrl && (
+          {status === 'embed' && fallbackLink && (
             <a
-              href={newTabUrl}
+              href={fallbackLink}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-white/20"

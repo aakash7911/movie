@@ -8,7 +8,6 @@ const LINKS = [
   ['Movies', '/explore?type=movie'],
   ['Web Series', '/explore?type=tv'],
   ['Categories', '/genres'],
-  ['TeraBox', '/collection/terabox'],
 ];
 
 export default function Navbar() {

@@ -12,9 +12,6 @@ export const CATEGORIES = [
   { id: 'malayalam', name: 'Malayalam' },
   { id: 'kannada', name: 'Kannada' },
   { id: 'english', name: 'English' },
-  { id: 'terabox', name: 'TeraBox' },
-  { id: 'hls', name: 'HLS Direct' },
-  { id: 'embed', name: 'Vcdnlare HD' },
   { id: 'series', name: 'Web Series' },
   { id: '2026', name: '2026 Latest' },
   { id: '2025', name: '2025 Movies' },
@@ -37,40 +34,15 @@ const LANG_LABEL = {
   en: 'English',
 };
 
-function makeId(str) {
-  let hash = 5381;
-  for (let i = 0; i < str.length; i++) {
-    hash = ((hash << 5) + hash + str.charCodeAt(i)) >>> 0;
-  }
-  const slug = str
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 48);
-  return `${slug || 'title'}-${hash.toString(36)}`;
-}
-
-function normalizeThumb(thumb) {
-  if (!thumb) return '';
-  if (/^https?:\/\//i.test(thumb)) return thumb;
-  const clean = thumb.startsWith('/') ? thumb : `/${thumb}`;
-  // Preserve directory slashes while encoding special characters like '?'
-  const encoded = clean
-    .split('/')
-    .map((seg) => encodeURIComponent(seg))
-    .join('/');
-  return `${API_BASE}${encoded}`;
-}
-
 const HERO_BANNERS = {
-  'ramayana (2026)': '/banners/ramayana.jpg',
-  'kantara: a legend chapter 1 (2025)': '/banners/kantara.jpg',
-  'the raja saab (2026)': '/banners/rajasaab.jpg',
-  'jailer 2 (2026)': '/banners/jailer2.jpg',
-  'sardar 2 (2026)': '/banners/sardar2.jpg',
+  'ramayana (2026)': '/banners/ramayana.jpg?v=2',
+  'kantara: a legend chapter 1 (2025)': '/banners/kantara.jpg?v=2',
+  'the raja saab (2026)': '/banners/rajasaab.jpg?v=2',
+  'jailer 2 (2026)': '/banners/jailer2.jpg?v=2',
+  'sardar 2 (2026)': '/banners/sardar2.jpg?v=2',
 };
 
-const CACHE_STORAGE_KEY = 'cineverse_catalog_v2';
+const CACHE_STORAGE_KEY = 'cineverse_catalog_v3';
 const CACHE_STORAGE_TTL = 1000 * 60 * 30; // 30 minutes
 
 function getBannerForTitle(rawTitle) {
@@ -79,23 +51,59 @@ function getBannerForTitle(rawTitle) {
   return '';
 }
 
-function getSourceTag(variant) {
-  if (!variant) return 'HLS';
-  if (variant.source === 'terabox') return 'TERABOX';
-  if (variant.source === 'vcdnlare' || variant.source === 'embed' || variant.embedUrl) {
-    return variant.source === 'vcdnlare' ? 'HD HLS' : 'EMBED';
+function makeSlug(str, usedSlugs) {
+  const base =
+    str
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 60) || 'title';
+  if (!usedSlugs.has(base)) {
+    usedSlugs.add(base);
+    return base;
   }
-  return 'HLS';
+  let n = 2;
+  while (usedSlugs.has(`${base}-${n}`)) n++;
+  const unique = `${base}-${n}`;
+  usedSlugs.add(unique);
+  return unique;
 }
 
-function parseEntry(rawTitle, rawVersions, index) {
-  const versions = (Array.isArray(rawVersions) ? rawVersions : []).map((v) => ({
-    ...v,
-    language: (v.language || 'unknown').toLowerCase(),
-    source: v.source || (v.embedUrl ? 'embed' : 'streamvin'),
-    thumbnailUrl: normalizeThumb(v.thumbnail),
-    sourceTag: getSourceTag(v),
-  }));
+function splitLanguages(rawLang) {
+  return String(rawLang || '')
+    .toLowerCase()
+    .split(/[\s,/|+]+/)
+    .map((s) => s.trim())
+    .filter((s) => s && s !== 'unknown');
+}
+
+function formatLangLabel(lang) {
+  if (!lang) return 'Default';
+  return LANG_LABEL[lang] || lang.charAt(0).toUpperCase() + lang.slice(1);
+}
+
+function normalizeThumb(thumb) {
+  if (!thumb) return '';
+  if (/^https?:\/\//i.test(thumb)) return thumb;
+  const clean = thumb.startsWith('/') ? thumb : `/${thumb}`;
+  const encoded = clean
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+  return `${API_BASE}${encoded}`;
+}
+
+function parseEntry(rawTitle, rawVersions, index, usedSlugs) {
+  const versions = (Array.isArray(rawVersions) ? rawVersions : []).map((v) => {
+    const langParts = splitLanguages(v.language);
+    return {
+      ...v,
+      language: langParts.map(formatLangLabel).join(', ') || 'Default',
+      languageKeys: langParts,
+      source: v.source || (v.embedUrl ? 'embed' : 'streamvin'),
+      thumbnailUrl: normalizeThumb(v.thumbnail),
+    };
+  });
 
   const yearMatch = rawTitle.match(/\((\d{4})\)/) || rawTitle.match(/\b(20[0-2]\d|19[7-9]\d)\b/);
   const year = yearMatch ? yearMatch[1] : '';
@@ -109,46 +117,35 @@ function parseEntry(rawTitle, rawVersions, index) {
   const customBanner = getBannerForTitle(rawTitle);
   const backdrop = customBanner || poster;
 
-  const languages = [...new Set(versions.map((v) => v.language).filter((l) => l && l !== 'unknown'))];
+  const languages = [...new Set(versions.flatMap((v) => v.languageKeys))];
   const hasTera = versions.some((v) => v.source === 'terabox');
-  const hasStreamvin = versions.some((v) => v.source === 'streamvin');
-  const hasVcdn = versions.some((v) => v.source === 'vcdnlare' || v.source === 'embed' || v.embedUrl);
   const quality = versions.find((v) => v.quality)?.quality || '';
 
   const genreIds = [];
   languages.forEach((l) => {
     if (CATEGORY_MAP[l] && !genreIds.includes(l)) genreIds.push(l);
   });
-  if (hasTera) genreIds.push('terabox');
-  if (hasStreamvin) genreIds.push('hls');
-  if (hasVcdn) genreIds.push('embed');
   if (isSeries) genreIds.push('series');
   if (year === '2026') genreIds.push('2026');
   if (year === '2025') genreIds.push('2025');
 
   const genres = genreIds.map((g) => CATEGORY_MAP[g] || g);
-  const sourceBadge = primary.sourceTag || (hasTera ? 'TERABOX' : hasVcdn ? 'HD HLS' : 'HLS');
 
-  // Popularity heuristic: newer year + more language variants + poster available
   const yearScore = year ? Number(year) * 10 : 19000;
   const popularity = yearScore + versions.length * 15 + (poster ? 20 : 0) - index * 0.01;
 
-  const langText = languages.map((l) => LANG_LABEL[l] || l).join(', ');
+  const langText = languages.map(formatLangLabel).join(', ');
   const overview = [
     `${rawTitle}${isSeries ? ' — Web Series' : ''}.`,
     langText ? `Available in ${langText}.` : '',
     quality ? `Quality: ${quality}.` : '',
-    hasTera && (hasStreamvin || hasVcdn)
-      ? 'Multiple streaming servers available (HLS + TeraBox).'
-      : hasTera
-        ? 'Stream directly via TeraBox.'
-        : 'Stream directly in HD inside CineVerse.',
+    'Watch directly in HD on CineVerse.',
   ]
     .filter(Boolean)
     .join(' ');
 
   return {
-    id: makeId(rawTitle),
+    id: makeSlug(rawTitle, usedSlugs),
     rawTitle,
     title: cleanTitle,
     type,
@@ -161,15 +158,11 @@ function parseEntry(rawTitle, rawVersions, index) {
     genres,
     genreIds,
     languages,
-    language: languages[0] || 'unknown',
+    language: languages[0] || '',
     quality,
-    sourceBadge,
     hasTera,
-    hasStreamvin,
-    hasVcdn,
     popularity,
     versions,
-    tagline: [langText, quality, sourceBadge].filter(Boolean).join(' • '),
   };
 }
 
@@ -177,7 +170,10 @@ let catalogPromise = null;
 let catalogCache = null;
 
 function buildCatalog(raw) {
-  const items = Object.entries(raw).map(([title, versions], idx) => parseEntry(title, versions, idx));
+  const usedSlugs = new Set();
+  const items = Object.entries(raw).map(([title, versions], idx) =>
+    parseEntry(title, versions, idx, usedSlugs),
+  );
   const byId = new Map(items.map((item) => [item.id, item]));
   return { items, byId };
 }
@@ -199,7 +195,6 @@ async function fetchAndCacheCatalog() {
 async function loadCatalog() {
   if (catalogCache) return catalogCache;
   if (!catalogPromise) {
-    // Serve instantly from localStorage cache if fresh, and refresh in background
     try {
       const saved = localStorage.getItem(CACHE_STORAGE_KEY);
       if (saved) {
@@ -238,13 +233,16 @@ function paginate(list, page = 1) {
 function filterByCollection(items, collectionId) {
   switch (collectionId) {
     case 'latest':
-      return [...items].filter((m) => m.year === '2026' || m.year === '2025').sort((a, b) => b.popularity - a.popularity);
+      return [...items]
+        .filter((m) => m.year === '2026' || m.year === '2025')
+        .sort((a, b) => b.popularity - a.popularity);
     case 'hindi':
       return items.filter((m) => m.languages.includes('hindi')).sort((a, b) => b.popularity - a.popularity);
     case 'telugu':
       return items.filter((m) => m.languages.includes('telugu')).sort((a, b) => b.popularity - a.popularity);
     case 'tamil':
       return items.filter((m) => m.languages.includes('tamil')).sort((a, b) => b.popularity - a.popularity);
+    case 'featured':
     case 'terabox':
       return items.filter((m) => m.hasTera).sort((a, b) => b.popularity - a.popularity);
     case 'series':
@@ -252,7 +250,9 @@ function filterByCollection(items, collectionId) {
     case 'english':
       return items.filter((m) => m.languages.includes('english')).sort((a, b) => b.popularity - a.popularity);
     case 'south':
-      return items.filter((m) => m.languages.includes('malayalam') || m.languages.includes('kannada')).sort((a, b) => b.popularity - a.popularity);
+      return items
+        .filter((m) => m.languages.includes('malayalam') || m.languages.includes('kannada'))
+        .sort((a, b) => b.popularity - a.popularity);
     default:
       return [...items].sort((a, b) => b.popularity - a.popularity);
   }
@@ -261,24 +261,20 @@ function filterByCollection(items, collectionId) {
 export const backend = {
   async list(collectionId, page = 1) {
     const { items } = await loadCatalog();
-    const filtered = filterByCollection(items, collectionId);
-    return paginate(filtered, page);
+    return paginate(filterByCollection(items, collectionId), page);
   },
 
   async genres() {
     return CATEGORIES;
   },
 
-  async discover({ type = '', genre = '', year = '', language = '', source = '', sort = 'popularity', page = 1 } = {}) {
+  async discover({ type = '', genre = '', year = '', language = '', sort = 'popularity', page = 1 } = {}) {
     const { items } = await loadCatalog();
     let list = items.filter((m) => {
       if (type && type !== 'all' && m.type !== type) return false;
       if (genre && !m.genreIds.includes(genre)) return false;
       if (year && m.year !== String(year)) return false;
       if (language && !m.languages.includes(language.toLowerCase())) return false;
-      if (source === 'terabox' && !m.hasTera) return false;
-      if (source === 'hls' && !m.hasStreamvin) return false;
-      if (source === 'embed' && !m.hasVcdn) return false;
       return true;
     });
 
@@ -334,15 +330,5 @@ export const backend = {
   async getAllYears() {
     const { items } = await loadCatalog();
     return [...new Set(items.map((m) => m.year).filter(Boolean))].sort((a, b) => Number(b) - Number(a));
-  },
-
-  async getStats() {
-    const { items } = await loadCatalog();
-    return {
-      total: items.length,
-      movies: items.filter((m) => m.type === 'movie').length,
-      series: items.filter((m) => m.type === 'tv').length,
-      terabox: items.filter((m) => m.hasTera).length,
-    };
   },
 };
