@@ -3,6 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { Readable } = require('stream');
 
 const app = express();
@@ -21,9 +22,12 @@ app.use((req, res, next) => {
 const DIST_DIR = path.join(__dirname, 'dist');
 app.use(cors());
 app.use(express.json());
-app.use(express.static(DIST_DIR));
+app.use('/assets', express.static(path.join(DIST_DIR, 'assets'), { maxAge: '30d', immutable: true }));
+app.use(express.static(DIST_DIR, { maxAge: '5m' }));
+app.use('/banners', express.static(path.join(__dirname, 'banners'), { maxAge: '7d' }));
+app.use('/thumbnails', express.static(path.join(__dirname, 'thumbnails'), { maxAge: '7d' }));
+app.use('/moviehunt/photos', express.static(path.join(__dirname, 'moviehunt', 'photos'), { maxAge: '7d' }));
 app.use(express.static(__dirname));
-app.use('/thumbnails', express.static(path.join(__dirname, 'thumbnails')));
 
 const PORT = process.env.PORT || 3000;
 const BASE_SITE = 'https://www.5movierulz.equipment';
@@ -442,23 +446,23 @@ app.get('/movies', (req, res) => {
   res.json(loadJsonFile(MOVIE_DATA_FILE, {}));
 });
 
-// 1b. Unified search endpoint (movie_data.json + terabox_data.json)
-app.get('/search', (req, res) => {
-  const q = (req.query.q || '').trim().toLowerCase();
-  const lang = (req.query.lang || '').trim().toLowerCase();
-  const filterLang = lang && lang !== 'all' ? lang : '';
+// Fast in-memory + gzip cache for /search (auto-rebuilds when JSON files change)
+let searchCache = { key: '', json: '', gzip: null, grouped: null };
+
+function getCatalogCache() {
+  let mStat = 0;
+  let tStat = 0;
+  try { mStat = fs.statSync(MOVIE_DATA_FILE).mtimeMs; } catch {}
+  try { tStat = fs.statSync(TERABOX_DATA_FILE).mtimeMs; } catch {}
+  const key = `${mStat}:${tStat}`;
+  if (searchCache.key === key && searchCache.grouped) return searchCache;
 
   const grouped = {};
-
   const movieData = loadJsonFile(MOVIE_DATA_FILE, {});
   for (const [title, variants] of Object.entries(movieData)) {
-    if (q && !title.toLowerCase().includes(q)) continue;
     const list = Array.isArray(variants) ? variants : [];
-    const matched = filterLang
-      ? list.filter(v => (v.language || '').toLowerCase() === filterLang)
-      : list;
-    if (matched.length > 0) {
-      grouped[title] = matched.map(v => ({
+    if (list.length > 0) {
+      grouped[title] = list.map(v => ({
         ...v,
         source: v.source || (v.embedUrl ? 'embed' : 'streamvin')
       }));
@@ -470,17 +474,50 @@ app.get('/search', (req, res) => {
     for (const item of teraboxData) {
       const title = (item.name || '').trim();
       if (!title) continue;
-      if (q && !title.toLowerCase().includes(q)) continue;
-      const itemLang = (item.language || 'hindi').toLowerCase();
-      if (filterLang && itemLang !== filterLang) continue;
       if (!grouped[title]) grouped[title] = [];
       grouped[title].push({
         source: 'terabox',
         language: item.language || 'hindi',
         thumbnail: item.thumbnail || null,
-        shareUrl: item.shareUrl
+        shareUrl: item.shareUrl,
+        ...(item.quality ? { quality: item.quality } : {})
       });
     }
+  }
+
+  const json = JSON.stringify(grouped);
+  const gzip = zlib.gzipSync(Buffer.from(json));
+  searchCache = { key, json, gzip, grouped };
+  return searchCache;
+}
+
+// 1b. Unified search endpoint (cached + gzipped for fast loading)
+app.get('/search', (req, res) => {
+  const q = (req.query.q || '').trim().toLowerCase();
+  const lang = (req.query.lang || '').trim().toLowerCase();
+  const filterLang = lang && lang !== 'all' ? lang : '';
+
+  const cache = getCatalogCache();
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=120');
+
+  if (!q && !filterLang) {
+    const acceptEnc = req.headers['accept-encoding'] || '';
+    if (acceptEnc.includes('gzip') && cache.gzip) {
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      return res.send(cache.gzip);
+    }
+    return res.send(cache.json);
+  }
+
+  const grouped = {};
+  for (const [title, list] of Object.entries(cache.grouped)) {
+    if (q && !title.toLowerCase().includes(q)) continue;
+    const matched = filterLang
+      ? list.filter(v => (v.language || '').toLowerCase() === filterLang)
+      : list;
+    if (matched.length > 0) grouped[title] = matched;
   }
 
   res.json(grouped);

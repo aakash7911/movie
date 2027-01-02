@@ -13,6 +13,15 @@ export default function Hero({ items, onPlay }) {
   const step = (d) => setIndex((i) => (i + d + items.length) % items.length);
 
   useEffect(() => {
+    items.forEach((m) => {
+      if (m.backdrop) {
+        const img = new Image();
+        img.src = m.backdrop;
+      }
+    });
+  }, [items]);
+
+  useEffect(() => {
     if (paused || reduceMotion) return undefined;
     const timer = setTimeout(() => step(1), 6000);
     return () => clearTimeout(timer);
@@ -35,15 +44,18 @@ export default function Hero({ items, onPlay }) {
           key={item.id}
           src={item.backdrop || item.poster}
           alt=""
-          className="absolute inset-0 h-full w-full object-cover object-center md:object-[70%_center]"
-          initial={{ opacity: 0, scale: 1.08 }}
+          loading="eager"
+          fetchPriority="high"
+          decoding="async"
+          className={`absolute inset-0 h-full w-full object-cover ${item.hasCustomBanner ? 'object-center' : 'object-center blur-[2px] scale-105'}`}
+          initial={{ opacity: 0.2, scale: 1.03 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 1.2 }}
+          transition={{ duration: 0.6 }}
         />
       </AnimatePresence>
-      <div className="absolute inset-0 bg-gradient-to-r from-base via-base/70 to-transparent" />
-      <div className="absolute inset-0 bg-gradient-to-t from-base via-transparent to-black/40" />
+      <div className="absolute inset-0 bg-gradient-to-r from-base via-base/65 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-base via-transparent to-black/35" />
       <motion.div
         key={item.id}
         className="absolute bottom-20 left-4 right-4 max-w-2xl md:left-12"

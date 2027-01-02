@@ -62,6 +62,23 @@ function normalizeThumb(thumb) {
   return `${API_BASE}${encoded}`;
 }
 
+const HERO_BANNERS = {
+  'ramayana (2026)': '/banners/ramayana.jpg',
+  'kantara: a legend chapter 1 (2025)': '/banners/kantara.jpg',
+  'the raja saab (2026)': '/banners/rajasaab.jpg',
+  'jailer 2 (2026)': '/banners/jailer2.jpg',
+  'sardar 2 (2026)': '/banners/sardar2.jpg',
+};
+
+const CACHE_STORAGE_KEY = 'cineverse_catalog_v2';
+const CACHE_STORAGE_TTL = 1000 * 60 * 30; // 30 minutes
+
+function getBannerForTitle(rawTitle) {
+  const key = rawTitle.toLowerCase().trim();
+  if (HERO_BANNERS[key]) return `${API_BASE}${HERO_BANNERS[key]}`;
+  return '';
+}
+
 function getSourceTag(variant) {
   if (!variant) return 'HLS';
   if (variant.source === 'terabox') return 'TERABOX';
@@ -89,6 +106,8 @@ function parseEntry(rawTitle, rawVersions, index) {
   const cleanTitle = rawTitle.replace(/\s*\(\d{4}\)\s*$/, '').trim() || rawTitle;
   const primary = versions.find((v) => v.thumbnailUrl) || versions[0] || {};
   const poster = primary.thumbnailUrl || '';
+  const customBanner = getBannerForTitle(rawTitle);
+  const backdrop = customBanner || poster;
 
   const languages = [...new Set(versions.map((v) => v.language).filter((l) => l && l !== 'unknown'))];
   const hasTera = versions.some((v) => v.source === 'terabox');
@@ -136,7 +155,8 @@ function parseEntry(rawTitle, rawVersions, index) {
     year,
     date,
     poster,
-    backdrop: poster,
+    backdrop,
+    hasCustomBanner: Boolean(customBanner),
     overview,
     genres,
     genreIds,
@@ -156,18 +176,45 @@ function parseEntry(rawTitle, rawVersions, index) {
 let catalogPromise = null;
 let catalogCache = null;
 
+function buildCatalog(raw) {
+  const items = Object.entries(raw).map(([title, versions], idx) => parseEntry(title, versions, idx));
+  const byId = new Map(items.map((item) => [item.id, item]));
+  return { items, byId };
+}
+
+async function fetchAndCacheCatalog() {
+  const res = await fetch(`${API_BASE}/search`);
+  if (!res.ok) throw new Error(`Backend HTTP ${res.status}`);
+  const raw = await res.json();
+  try {
+    localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify({ ts: Date.now(), raw }));
+  } catch {
+    // Ignore storage quota errors
+  }
+  const built = buildCatalog(raw);
+  catalogCache = built;
+  return built;
+}
+
 async function loadCatalog() {
   if (catalogCache) return catalogCache;
   if (!catalogPromise) {
-    catalogPromise = (async () => {
-      const res = await fetch(`${API_BASE}/search`);
-      if (!res.ok) throw new Error(`Backend HTTP ${res.status}`);
-      const raw = await res.json();
-      const items = Object.entries(raw).map(([title, versions], idx) => parseEntry(title, versions, idx));
-      const byId = new Map(items.map((item) => [item.id, item]));
-      catalogCache = { items, byId };
-      return catalogCache;
-    })().catch((err) => {
+    // Serve instantly from localStorage cache if fresh, and refresh in background
+    try {
+      const saved = localStorage.getItem(CACHE_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.raw && Date.now() - parsed.ts < CACHE_STORAGE_TTL) {
+          catalogCache = buildCatalog(parsed.raw);
+          fetchAndCacheCatalog().catch(() => {});
+          return catalogCache;
+        }
+      }
+    } catch {
+      // Ignore corrupt cache
+    }
+
+    catalogPromise = fetchAndCacheCatalog().catch((err) => {
       catalogPromise = null;
       throw err;
     });

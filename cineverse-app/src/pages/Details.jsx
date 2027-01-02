@@ -32,9 +32,17 @@ export default function Details({ type }) {
 
   return (
     <>
-      <div className="relative h-[46vh] min-h-[320px]">
-        <SmartImage src={item.backdrop} alt="" eager />
-        <div className="absolute inset-0 bg-gradient-to-t from-base via-base/50 to-black/30" />
+      <div className="relative h-[48vh] min-h-[320px] overflow-hidden bg-surface">
+        {item.backdrop && (
+          <img
+            src={item.backdrop}
+            alt=""
+            loading="eager"
+            decoding="async"
+            className={`h-full w-full object-cover object-center ${item.hasCustomBanner ? '' : 'scale-110 blur-xl opacity-50'}`}
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-t from-base via-base/45 to-black/30" />
       </div>
       <div className="relative -mt-36 flex flex-col gap-8 px-4 md:flex-row md:px-12">
         <div className="relative aspect-[2/3] w-44 shrink-0 self-start overflow-hidden rounded-2xl bg-surface shadow-2xl ring-1 ring-white/10 md:w-72">
