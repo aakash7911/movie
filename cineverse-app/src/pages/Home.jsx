@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
 import { api, COLLECTIONS } from '../api';
 import { useAsync } from '../hooks/useAsync';
 import Hero from '../components/Hero';
 import MovieRow from '../components/MovieRow';
-import PlayerModal from '../components/PlayerModal';
 import { ErrorState } from '../components/States';
 
 function CollectionRow({ id }) {
@@ -64,12 +63,12 @@ function ByCategory() {
 }
 
 export default function Home() {
+  const navigate = useNavigate();
   const featured = useAsync(() => api.list('latest'), []);
-  const [playing, setPlaying] = useState(null);
 
   return (
     <>
-      {featured.loading && <div className="shimmer h-[620px] md:h-[85vh]" />}
+      {featured.loading && <div className="shimmer h-[500px] md:h-[72vh]" />}
       {featured.error && (
         <div className="pt-24">
           <ErrorState error={featured.error} onRetry={featured.retry} />
@@ -78,16 +77,13 @@ export default function Home() {
       {featured.data && (
         <Hero
           items={featured.data.results.filter((m) => m.poster).slice(0, 5)}
-          onPlay={setPlaying}
+          onPlay={(item) => navigate(`/watch/${item.id}`)}
         />
       )}
       <ByCategory />
       {Object.keys(COLLECTIONS).map((id) => (
         <CollectionRow key={id} id={id} />
       ))}
-      <AnimatePresence>
-        {playing && <PlayerModal item={playing} onClose={() => setPlaying(null)} />}
-      </AnimatePresence>
     </>
   );
 }

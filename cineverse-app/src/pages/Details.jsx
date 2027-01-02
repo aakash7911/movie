@@ -1,13 +1,10 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { AnimatePresence } from 'framer-motion';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Play } from 'lucide-react';
 import { api, LANGUAGES } from '../api';
 import { useAsync } from '../hooks/useAsync';
 import Button from '../components/Button';
 import MovieRow from '../components/MovieRow';
 import SmartImage from '../components/SmartImage';
-import PlayerModal from '../components/PlayerModal';
 import { ErrorState } from '../components/States';
 
 function getOptionLabel(versions, idx) {
@@ -21,9 +18,8 @@ function getOptionLabel(versions, idx) {
 
 export default function Details({ type }) {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { data: item, loading, error, retry } = useAsync(() => api.details(type, id), [type, id]);
-  const [playVariant, setPlayVariant] = useState(null);
-  const [showPlayer, setShowPlayer] = useState(false);
 
   if (loading) return <div className="shimmer h-[70vh]" />;
   if (error) {
@@ -34,9 +30,8 @@ export default function Details({ type }) {
     );
   }
 
-  const openPlay = (variant = null) => {
-    setPlayVariant(variant);
-    setShowPlayer(true);
+  const watch = (variantIndex = 0) => {
+    navigate(`/watch/${item.id}`, { state: { variantIndex } });
   };
 
   return (
@@ -74,7 +69,9 @@ export default function Details({ type }) {
             {item.languages.length > 0 && (
               <span>{item.languages.map((l) => LANGUAGES[l] || l).join(', ')}</span>
             )}
-            <span>{item.versions.length} option{item.versions.length === 1 ? '' : 's'} available</span>
+            <span>
+              {item.versions.length} option{item.versions.length === 1 ? '' : 's'} available
+            </span>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             {item.genres.map((name, i) => (
@@ -89,7 +86,7 @@ export default function Details({ type }) {
           </div>
           <p className="mt-5 leading-relaxed text-zinc-300">{item.overview}</p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Button primary onClick={() => openPlay(item.versions[0] || null)}>
+            <Button primary onClick={() => watch(0)}>
               <Play size={18} fill="currentColor" />
               Watch Now
             </Button>
@@ -104,7 +101,7 @@ export default function Details({ type }) {
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => openPlay(v)}
+                    onClick={() => watch(idx)}
                     className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-2 text-xs font-semibold uppercase text-white transition hover:bg-accent"
                   >
                     <Play size={12} fill="currentColor" />
@@ -119,15 +116,6 @@ export default function Details({ type }) {
       </div>
       <MovieRow title="Similar Titles" items={item.similar} />
       <MovieRow title="More From This Year" items={item.recommended} />
-      <AnimatePresence>
-        {showPlayer && (
-          <PlayerModal
-            item={item}
-            initialVariant={playVariant}
-            onClose={() => setShowPlayer(false)}
-          />
-        )}
-      </AnimatePresence>
     </>
   );
 }

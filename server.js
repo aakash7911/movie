@@ -803,7 +803,7 @@ app.get('/auto-video', async (req, res) => {
 });
 
 // SPA fallback for CineVerse client-side routes
-app.get(['/movie/:id', '/tv/:id', '/explore', '/collection/:key', '/genres'], (req, res) => {
+app.get(['/movie/:id', '/tv/:id', '/watch/:id', '/explore', '/collection/:key', '/genres'], (req, res) => {
   const distIndex = path.join(DIST_DIR, 'index.html');
   if (fs.existsSync(distIndex)) {
     return res.sendFile(distIndex);
