@@ -425,13 +425,7 @@ app.get('/', (req, res) => {
 });
 
 app.get('/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    service: 'Unified Movie & TeraBox Backend',
-    movieDataAvailable: fs.existsSync(MOVIE_DATA_FILE),
-    teraboxDataAvailable: fs.existsSync(TERABOX_DATA_FILE),
-    teraboxCookieConfigured: Boolean(TERABOX_COOKIE)
-  });
+  res.status(200).json({ ok: true, uptime: process.uptime() });
 });
 
 // 1. movie_data.json endpoint
