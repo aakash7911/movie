@@ -20,6 +20,7 @@ export default function MovieCard({ item, index = 0 }) {
           <SmartImage
             src={item.poster}
             alt={`${item.title} poster`}
+            eager={index < 12}
             className="transition duration-500 group-hover:scale-110"
           />
           {item.quality && (
