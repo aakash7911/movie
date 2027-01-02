@@ -377,9 +377,9 @@ export default function Watch() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-base text-white lg:h-screen lg:overflow-hidden">
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-base text-white">
       {/* Compact Watch Header */}
-      <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-base/95 px-3 backdrop-blur md:px-6 lg:static">
+      <header className="z-40 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-base/95 px-3 backdrop-blur md:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -414,14 +414,14 @@ export default function Watch() {
         </button>
       </header>
 
-      {/* Fixed Main Layout (YouTube-style: left player fixed, right sidebar scrolls independently) */}
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        {/* LEFT: Fixed Player & Controls */}
-        <section className="flex min-w-0 flex-1 flex-col bg-base lg:overflow-y-auto">
-          {/* Video Box (sticky at top on phones just like YouTube mobile app) */}
+      {/* Fixed Main Layout (YouTube-style: video fixed on top on phone & left on desktop; ONLY bottom/side list scrolls) */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+        {/* MOBILE: single fixed video pinned above scrollable content; DESKTOP: full left column */}
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-base lg:overflow-y-auto">
+          {/* Video Box (ALWAYS pinned on mobile & desktop, NEVER scrolls away) */}
           <div
             ref={playerBoxRef}
-            className="sticky top-14 z-30 aspect-video w-full shrink-0 bg-black lg:static lg:max-h-[calc(100vh-14.5rem)]"
+            className="relative aspect-video w-full shrink-0 bg-black lg:max-h-[calc(100dvh-14.5rem)]"
           >
             <video
               ref={videoRef}
@@ -460,8 +460,9 @@ export default function Watch() {
             )}
           </div>
 
-          {/* Info & Control Bar */}
-          <div className="flex flex-col gap-4 border-b border-white/10 p-4 md:px-6">
+          {/* Info & Control Bar + Mobile Scrollable Bottom Wrapper */}
+          <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-visible">
+            <div className="flex flex-col gap-3.5 border-b border-white/10 p-4 md:gap-4 md:px-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0">
                 <h1 className="font-display text-xl font-bold text-white md:text-2xl">
@@ -596,12 +597,91 @@ export default function Watch() {
             )}
 
             <p className="max-w-3xl text-sm leading-relaxed text-zinc-300">{item.overview}</p>
+            </div>
+
+            {/* Mobile-only Up Next list right inside the bottom scroll pane so video stays 100% locked above */}
+            <div className="bg-surface/40 lg:hidden">
+              <div className="sticky top-0 z-20 space-y-2.5 border-b border-white/10 bg-base/95 p-3 backdrop-blur">
+                <label className="flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 ring-1 ring-white/10 focus-within:ring-accent">
+                  <Search size={15} className="text-muted" />
+                  <input
+                    value={sideQuery}
+                    onChange={(e) => setSideQuery(e.target.value)}
+                    placeholder="Search another movie..."
+                    aria-label="Search another movie"
+                    className="w-full min-w-0 bg-transparent text-sm text-white outline-none placeholder:text-zinc-400"
+                  />
+                </label>
+                {!sideQuery && (
+                  <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+                    {[
+                      ['related', 'Related'],
+                      ['all', 'All'],
+                      ['hindi', 'Hindi'],
+                      ['telugu', 'Telugu'],
+                      ['tamil', 'Tamil'],
+                      ['series', 'Series'],
+                    ].map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setSideTab(key)}
+                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ${
+                          sideTab === key
+                            ? 'bg-white text-black'
+                            : 'bg-white/10 text-zinc-300 hover:bg-white/20'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="space-y-2 p-3 pb-8">
+                {sidebarData.loading && (
+                  <div className="py-8 text-center text-xs text-muted">Loading…</div>
+                )}
+                {!sidebarData.loading && sidebarItems.length === 0 && (
+                  <div className="py-8 text-center text-xs text-muted">No matching titles found.</div>
+                )}
+                {sidebarItems.map((m) => {
+                  const isActive = m.id === item.id;
+                  return (
+                    <Link
+                      key={m.id}
+                      to={`/watch/${m.id}`}
+                      className={`group flex gap-3 rounded-xl p-2 transition ${
+                        isActive ? 'bg-accent/20 ring-1 ring-accent' : 'hover:bg-white/10'
+                      }`}
+                    >
+                      <div className="relative aspect-[16/10] w-28 shrink-0 overflow-hidden rounded-lg bg-surface sm:w-32">
+                        <SmartImage src={m.backdrop || m.poster} alt={m.title} className="transition duration-300 group-hover:scale-105" />
+                      </div>
+                      <div className="flex min-w-0 flex-1 flex-col justify-center">
+                        <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-white group-hover:text-red-400">
+                          {m.title}
+                        </h3>
+                        <p className="mt-1 truncate text-xs text-muted">
+                          {[m.year, m.languages?.slice(0, 2).map((l) => LANGUAGES[l] || l).join(', ')].filter(Boolean).join(' · ')}
+                        </p>
+                        {m.quality && (
+                          <span className="mt-1 w-fit rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-zinc-200">
+                            {m.quality}
+                          </span>
+                        )}
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </section>
 
-        {/* RIGHT: Scrollable YouTube-style Up Next & Search Sidebar */}
+        {/* RIGHT: Desktop Scrollable YouTube-style Up Next & Search Sidebar */}
         {!theater && (
-          <aside className="flex w-full shrink-0 flex-col border-l border-white/10 bg-surface/40 lg:w-[370px] xl:w-[410px] lg:overflow-hidden">
+          <aside className="hidden w-full shrink-0 flex-col border-l border-white/10 bg-surface/40 lg:flex lg:w-[370px] xl:w-[410px] lg:overflow-hidden">
             {/* Sticky Sidebar Search & Category Tabs */}
             <div className="shrink-0 space-y-2.5 border-b border-white/10 p-3">
               <label className="flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 ring-1 ring-white/10 focus-within:ring-accent">
