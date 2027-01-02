@@ -306,22 +306,21 @@ export default function Watch() {
   }, [item?.id, selectedIdx]);
 
   const toggleFullscreen = async () => {
-    const el = playerBoxRef.current;
-    if (!el) return;
+    const video = videoRef.current;
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else if (document.webkitFullscreenElement) {
-        await document.webkitExitFullscreen();
-      } else if (el.requestFullscreen) {
-        await el.requestFullscreen();
-      } else if (el.webkitRequestFullscreen) {
-        await el.webkitRequestFullscreen();
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
+      } else if (status === 'embed' && playerBoxRef.current) {
+        if (playerBoxRef.current.requestFullscreen) await playerBoxRef.current.requestFullscreen();
+        else if (playerBoxRef.current.webkitRequestFullscreen) await playerBoxRef.current.webkitRequestFullscreen();
+      } else if (video) {
+        if (video.requestFullscreen) await video.requestFullscreen();
+        else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+        else if (video.webkitRequestFullscreen) await video.webkitRequestFullscreen();
       }
     } catch {
-      if (videoRef.current?.requestFullscreen) {
-        videoRef.current.requestFullscreen().catch(() => {});
-      }
+      // Ignore user-cancelled fullscreen requests
     }
   };
 
@@ -422,49 +421,16 @@ export default function Watch() {
           {/* Video Box */}
           <div
             ref={playerBoxRef}
-            className="group relative aspect-video w-full shrink-0 bg-black lg:max-h-[calc(100vh-14.5rem)]"
+            className="relative aspect-video w-full shrink-0 bg-black lg:max-h-[calc(100vh-14.5rem)]"
           >
             <video
               ref={videoRef}
               controls
               playsInline
-              controlsList="nofullscreen"
-              onDoubleClick={toggleFullscreen}
               onTimeUpdate={(e) => saveProgress(item.id, e.currentTarget.currentTime)}
               onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
               className={`h-full w-full ${status === 'embed' ? 'hidden' : 'block'}`}
             />
-            {isFullscreen && (
-              <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-3 bg-gradient-to-b from-black/80 to-transparent p-4 opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus-within:opacity-100">
-                <p className="truncate font-display text-base font-semibold text-white">
-                  {item.title}
-                </p>
-                <div className="pointer-events-auto flex items-center gap-2">
-                  {versions.length > 0 && (
-                    <select
-                      aria-label="Language"
-                      value={selectedIdx}
-                      onChange={(e) => setSelectedIdx(Number(e.target.value))}
-                      className="rounded-full bg-accent px-3 py-1.5 text-xs font-semibold uppercase text-white outline-none"
-                    >
-                      {versions.map((v, idx) => (
-                        <option key={idx} value={idx} className="bg-surface text-white">
-                          {getOptionLabel(versions, idx)}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <button
-                    type="button"
-                    onClick={toggleFullscreen}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur hover:bg-white/30"
-                  >
-                    <Minimize size={14} />
-                    Exit Fullscreen
-                  </button>
-                </div>
-              </div>
-            )}
             {status === 'embed' && embedUrl && (
               <iframe
                 src={embedUrl}
