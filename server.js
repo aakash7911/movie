@@ -14,12 +14,14 @@ app.use((req, res, next) => {
   next();
 });
 app.use((req, res, next) => {
-  const blocked = /^\/(\.env|\.git|server\.js|package(-lock)?\.json|movie_data\.backup\.json|tb_cache\.json|cf_profile|tb_profile|fix_embeds\.js)/i;
+  const blocked = /^\/(\.env|\.git|server\.js|package(-lock)?\.json|movie_data\.backup\.json|tb_cache\.json|cf_profile|tb_profile|fix_embeds\.js|cineverse-app)/i;
   if (blocked.test(req.path)) return res.status(403).send('Forbidden');
   next();
 });
+const DIST_DIR = path.join(__dirname, 'dist');
 app.use(cors());
 app.use(express.json());
+app.use(express.static(DIST_DIR));
 app.use(express.static(__dirname));
 app.use('/thumbnails', express.static(path.join(__dirname, 'thumbnails')));
 
@@ -421,6 +423,10 @@ async function handleStreamProxy(req, res, { targetUrl, refOrigin, useTeraCookie
 
 // Health check
 app.get('/', (req, res) => {
+  const distIndex = path.join(DIST_DIR, 'index.html');
+  if (fs.existsSync(distIndex)) {
+    return res.sendFile(distIndex);
+  }
   res.sendFile(path.join(__dirname, 'movies.html'));
 });
 
@@ -757,6 +763,15 @@ app.get('/auto-video', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// SPA fallback for CineVerse client-side routes
+app.get(['/movie/:id', '/tv/:id', '/explore', '/collection/:key', '/genres'], (req, res) => {
+  const distIndex = path.join(DIST_DIR, 'index.html');
+  if (fs.existsSync(distIndex)) {
+    return res.sendFile(distIndex);
+  }
+  res.sendFile(path.join(__dirname, 'movies.html'));
 });
 
 app.listen(PORT, () => {
