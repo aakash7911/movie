@@ -14,7 +14,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use((req, res, next) => {
-  const blocked = /^\/(\.env|\.git|server\.js|package(-lock)?\.json|movie_data\.backup\.json|cf_profile|tb_profile|fix_embeds\.js)/i;
+  const blocked = /^\/(\.env|\.git|server\.js|package(-lock)?\.json|movie_data\.backup\.json|tb_cache\.json|cf_profile|tb_profile|fix_embeds\.js)/i;
   if (blocked.test(req.path)) return res.status(403).send('Forbidden');
   next();
 });
@@ -31,9 +31,46 @@ const TERABOX_COOKIE = process.env.TERABOX_COOKIE || '';
 const DEFAULT_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
 
-// In-memory cache (TeraBox links ke liye — 30 minutes)
+// Persistent + in-memory cache (TeraBox RapidAPI links ke liye — 6 hours TTL)
+const TB_CACHE_FILE = path.join(__dirname, 'tb_cache.json');
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const tbCache = new Map();
-const CACHE_TTL_MS = 1000 * 60 * 30;
+const tbInFlight = new Map();
+
+function loadTbCache() {
+  if (!fs.existsSync(TB_CACHE_FILE)) return;
+  try {
+    const raw = JSON.parse(fs.readFileSync(TB_CACHE_FILE, 'utf8'));
+    const now = Date.now();
+    for (const [key, entry] of Object.entries(raw || {})) {
+      if (entry && entry.data && typeof entry.expiresAt === 'number' && entry.expiresAt > now) {
+        tbCache.set(key, entry);
+      }
+    }
+    console.log(`♻️ Loaded ${tbCache.size} active TeraBox cache entries`);
+  } catch (err) {
+    console.warn('⚠️ tb_cache.json load failed, starting fresh:', err.message);
+  }
+}
+
+function saveTbCache() {
+  try {
+    const now = Date.now();
+    const obj = {};
+    for (const [key, entry] of tbCache.entries()) {
+      if (entry && entry.expiresAt > now) {
+        obj[key] = entry;
+      } else {
+        tbCache.delete(key);
+      }
+    }
+    fs.writeFileSync(TB_CACHE_FILE, JSON.stringify(obj, null, 2), 'utf8');
+  } catch (err) {
+    console.warn('⚠️ tb_cache.json save failed:', err.message);
+  }
+}
+
+loadTbCache();
 
 // Lazy Puppeteer instance (Sirf local machine par /search-and-play ya /auto-video call hone par khulega)
 let browser = null;
@@ -475,14 +512,40 @@ app.post('/add', (req, res) => {
   res.json({ status: 'saved', entry, total: data.length });
 });
 
-// 3. TeraBox resolve (Zero-Puppeteer)
+// 3. TeraBox resolve (RapidAPI + 6h persistent cache + in-flight deduplication)
 app.get('/get-terabox', async (req, res) => {
   const shareUrl = (req.query.url || '').trim();
   if (!shareUrl) return res.status(400).json({ error: 'url query parameter missing (?url=...)' });
 
+  const forceRefresh = req.query.refresh === '1';
+
   try {
-    const data = await resolveTeraBoxDirect(shareUrl);
-    res.json(data);
+    // 1. Check cache unless ?refresh=1
+    if (!forceRefresh) {
+      const cached = tbCache.get(shareUrl);
+      if (cached && cached.expiresAt > Date.now()) {
+        return res.json({ ...cached.data, cached: true });
+      }
+    }
+
+    // 2. Deduplicate concurrent requests for the same shareUrl
+    let promise = tbInFlight.get(shareUrl);
+    if (!promise) {
+      promise = resolveTeraBoxDirect(shareUrl)
+        .then((data) => {
+          const entry = { data, expiresAt: Date.now() + CACHE_TTL_MS };
+          tbCache.set(shareUrl, entry);
+          saveTbCache();
+          return data;
+        })
+        .finally(() => {
+          tbInFlight.delete(shareUrl);
+        });
+      tbInFlight.set(shareUrl, promise);
+    }
+
+    const data = await promise;
+    res.json({ ...data, cached: false });
   } catch (err) {
     console.error('❌ TERABOX ERROR:', err.message);
     res.status(500).json({ error: err.message });
