@@ -66,10 +66,10 @@ export default function Navbar() {
                 placeholder="Search movies..."
                 value={params.get('q') || ''}
                 onChange={(e) => onSearch(e.target.value)}
-                className="rounded-full bg-white/10 px-4 py-1.5 text-sm outline-none ring-1 ring-white/15 focus:ring-accent"
-                initial={{ width: 0, opacity: 0 }}
-                animate={{ width: 200, opacity: 1 }}
-                exit={{ width: 0, opacity: 0 }}
+                className="w-[46vw] max-w-[200px] rounded-full bg-white/10 px-3.5 py-1.5 text-sm outline-none ring-1 ring-white/15 focus:ring-accent"
+                initial={{ opacity: 0, scaleX: 0.85 }}
+                animate={{ opacity: 1, scaleX: 1 }}
+                exit={{ opacity: 0, scaleX: 0.85 }}
               />
             )}
           </AnimatePresence>

@@ -36,7 +36,7 @@ export default function Details({ type }) {
 
   return (
     <>
-      <div className="relative h-[48vh] min-h-[320px] overflow-hidden bg-surface">
+      <div className="relative h-[34vh] min-h-[220px] overflow-hidden bg-surface sm:h-[42vh] md:h-[48vh]">
         {item.backdrop && (
           <img
             src={item.backdrop}
@@ -48,12 +48,12 @@ export default function Details({ type }) {
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-base via-base/45 to-black/30" />
       </div>
-      <div className="relative -mt-36 flex flex-col gap-8 px-4 md:flex-row md:px-12">
-        <div className="relative aspect-[2/3] w-44 shrink-0 self-start overflow-hidden rounded-2xl bg-surface shadow-2xl ring-1 ring-white/10 md:w-72">
+      <div className="relative -mt-20 flex flex-col gap-5 px-4 sm:-mt-28 md:-mt-36 md:flex-row md:gap-8 md:px-12">
+        <div className="relative aspect-[2/3] w-36 shrink-0 self-center overflow-hidden rounded-2xl bg-surface shadow-2xl ring-1 ring-white/10 sm:w-44 md:w-72 md:self-start">
           <SmartImage src={item.poster} alt={`${item.title} poster`} eager />
         </div>
-        <div className="min-w-0 max-w-2xl md:pt-16">
-          <div className="mb-3 flex flex-wrap gap-2">
+        <div className="min-w-0 max-w-2xl text-center md:pt-16 md:text-left">
+          <div className="mb-3 flex flex-wrap justify-center gap-2 md:justify-start">
             {item.quality && (
               <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase">
                 {item.quality}
@@ -63,8 +63,8 @@ export default function Details({ type }) {
               {item.type === 'tv' ? 'Web Series' : 'Movie'}
             </span>
           </div>
-          <h1 className="font-display text-4xl font-bold md:text-5xl">{item.title}</h1>
-          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted">
+          <h1 className="font-display text-2xl font-bold sm:text-4xl md:text-5xl">{item.title}</h1>
+          <div className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1.5 text-xs text-muted sm:mt-4 sm:text-sm md:justify-start">
             {item.year && <span className="font-medium text-white">{item.year}</span>}
             {item.languages.length > 0 && (
               <span>{item.languages.map((l) => LANGUAGES[l] || l).join(', ')}</span>
@@ -73,7 +73,7 @@ export default function Details({ type }) {
               {item.versions.length} option{item.versions.length === 1 ? '' : 's'} available
             </span>
           </div>
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="mt-4 flex flex-wrap justify-center gap-2 md:justify-start">
             {item.genres.map((name, i) => (
               <Link
                 key={name}
@@ -84,8 +84,8 @@ export default function Details({ type }) {
               </Link>
             ))}
           </div>
-          <p className="mt-5 leading-relaxed text-zinc-300">{item.overview}</p>
-          <div className="mt-6 flex flex-wrap gap-3">
+          <p className="mt-4 text-sm leading-relaxed text-zinc-300 sm:mt-5 sm:text-base">{item.overview}</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3 md:justify-start">
             <Button primary onClick={() => watch(0)}>
               <Play size={18} fill="currentColor" />
               Watch Now

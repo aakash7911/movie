@@ -33,7 +33,7 @@ export default function Hero({ items, onPlay }) {
     <section
       aria-roledescription="carousel"
       aria-label="Featured titles"
-      className="relative h-[480px] overflow-hidden bg-base md:h-[72vh] md:max-h-[680px] md:min-h-[500px]"
+      className="relative h-[400px] overflow-hidden bg-base sm:h-[480px] md:h-[72vh] md:max-h-[680px] md:min-h-[500px]"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
@@ -62,12 +62,12 @@ export default function Hero({ items, onPlay }) {
       <div className="absolute inset-0 bg-gradient-to-t from-base via-transparent to-black/35" />
       <motion.div
         key={item.id}
-        className="absolute bottom-20 left-4 right-4 max-w-2xl md:left-12"
+        className="absolute bottom-14 left-4 right-4 max-w-2xl sm:bottom-16 md:bottom-20 md:left-12"
         initial={{ opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.7, delay: 0.2 }}
       >
-        <div className="mb-3 flex flex-wrap gap-2">
+        <div className="mb-2 flex flex-wrap gap-2">
           {item.quality && (
             <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase backdrop-blur">
               {item.quality}
@@ -79,13 +79,13 @@ export default function Hero({ items, onPlay }) {
             </span>
           )}
         </div>
-        <h1 className="font-display text-4xl font-bold leading-tight md:text-6xl">{item.title}</h1>
-        <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-muted">
+        <h1 className="font-display text-3xl font-bold leading-tight sm:text-4xl md:text-6xl">{item.title}</h1>
+        <div className="mt-2.5 flex flex-wrap items-center gap-2.5 text-xs text-muted sm:mt-4 sm:gap-3 sm:text-sm">
           {item.year && <span className="font-medium text-white">{item.year}</span>}
-          <span>{item.genres.slice(0, 4).join(' · ')}</span>
+          <span className="truncate">{item.genres.slice(0, 4).join(' · ')}</span>
         </div>
-        <p className="mt-3 line-clamp-3 text-zinc-300 md:text-lg">{item.overview}</p>
-        <div className="mt-6 flex flex-wrap gap-3">
+        <p className="mt-2 line-clamp-2 text-sm text-zinc-300 sm:mt-3 sm:line-clamp-3 md:text-lg">{item.overview}</p>
+        <div className="mt-4 flex flex-wrap gap-2.5 sm:mt-6 sm:gap-3">
           <Button primary onClick={() => onPlay(item)}>
             <Play size={18} fill="currentColor" />
             Watch Now

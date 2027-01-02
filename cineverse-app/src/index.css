@@ -3,6 +3,11 @@
 @tailwind utilities;
 
 :root { color-scheme: dark; }
+html, body {
+  overflow-x: hidden;
+  width: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
 body { @apply bg-base font-sans text-white antialiased; }
 button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #E50914; outline-offset: 2px; }
 

@@ -13,7 +13,7 @@ function Select({ label, value, onChange, options }) {
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="rounded-full bg-surface px-4 py-2 text-sm text-white ring-1 ring-white/10"
+      className="w-full min-w-0 rounded-full bg-surface px-3.5 py-2 text-xs text-white ring-1 ring-white/10 sm:w-auto sm:px-4 sm:text-sm"
     >
       {options.map(([v, text]) => (
         <option key={v} value={v}>
@@ -87,7 +87,7 @@ export default function Explore() {
           className="w-full min-w-0 bg-transparent text-white outline-none"
         />
       </label>
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         <Select
           label="Type"
           value={filters.type}

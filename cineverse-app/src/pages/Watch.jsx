@@ -379,7 +379,7 @@ export default function Watch() {
   return (
     <div className="flex min-h-screen flex-col bg-base text-white lg:h-screen lg:overflow-hidden">
       {/* Compact Watch Header */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-white/10 bg-base/95 px-4 backdrop-blur md:px-6">
+      <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-base/95 px-3 backdrop-blur md:px-6 lg:static">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -418,10 +418,10 @@ export default function Watch() {
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* LEFT: Fixed Player & Controls */}
         <section className="flex min-w-0 flex-1 flex-col bg-base lg:overflow-y-auto">
-          {/* Video Box */}
+          {/* Video Box (sticky at top on phones just like YouTube mobile app) */}
           <div
             ref={playerBoxRef}
-            className="relative aspect-video w-full shrink-0 bg-black lg:max-h-[calc(100vh-14.5rem)]"
+            className="sticky top-14 z-30 aspect-video w-full shrink-0 bg-black lg:static lg:max-h-[calc(100vh-14.5rem)]"
           >
             <video
               ref={videoRef}
@@ -479,8 +479,8 @@ export default function Watch() {
                 </p>
               </div>
 
-              {/* Action Controls next to Title (Language + Quality + Speed + Seek + PiP + Fullscreen) */}
-              <div className="flex flex-wrap items-center gap-2">
+              {/* Action Controls next to Title (horizontally scrollable on small phones, clean wrap on desktop) */}
+              <div className="no-scrollbar flex w-full items-center gap-1.5 overflow-x-auto pb-1 sm:w-auto sm:flex-wrap sm:gap-2 sm:overflow-visible sm:pb-0">
                 {/* Language switcher */}
                 {versions.length > 0 && (
                   <select
@@ -660,7 +660,7 @@ export default function Watch() {
                       isActive ? 'bg-accent/20 ring-1 ring-accent' : 'hover:bg-white/10'
                     }`}
                   >
-                    <div className="relative aspect-[16/10] w-32 shrink-0 overflow-hidden rounded-lg bg-surface">
+                    <div className="relative aspect-[16/10] w-28 shrink-0 overflow-hidden rounded-lg bg-surface sm:w-32">
                       <SmartImage
                         src={m.backdrop || m.poster}
                         alt={m.title}
