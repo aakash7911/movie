@@ -48,7 +48,7 @@ export default function Details({ type }) {
             alt=""
             loading="eager"
             decoding="async"
-            className={`h-full w-full object-cover object-center ${item.hasCustomBanner ? '' : 'scale-110 blur-xl opacity-50'}`}
+            className={`h-full w-full object-cover ${item.hasCustomBanner ? 'object-top' : 'object-center scale-110 blur-xl opacity-50'}`}
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-base via-base/45 to-black/30" />

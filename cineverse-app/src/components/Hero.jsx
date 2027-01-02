@@ -33,7 +33,7 @@ export default function Hero({ items, onPlay }) {
     <section
       aria-roledescription="carousel"
       aria-label="Featured titles"
-      className="relative h-[620px] overflow-hidden md:h-[85vh] md:max-h-[820px] md:min-h-[600px]"
+      className="relative h-[480px] overflow-hidden bg-base md:h-[72vh] md:max-h-[680px] md:min-h-[500px]"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
@@ -47,8 +47,12 @@ export default function Hero({ items, onPlay }) {
           loading="eager"
           fetchPriority="high"
           decoding="async"
-          className={`absolute inset-0 h-full w-full object-cover ${item.hasCustomBanner ? 'object-center' : 'object-center blur-[2px] scale-105'}`}
-          initial={{ opacity: 0.2, scale: 1.03 }}
+          className={`absolute inset-0 h-full w-full ${
+            item.hasCustomBanner
+              ? 'object-cover object-top'
+              : 'object-cover object-center blur-[2px] scale-105'
+          }`}
+          initial={{ opacity: 0.2, scale: 1.02 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.6 }}
