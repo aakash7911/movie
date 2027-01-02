@@ -216,106 +216,58 @@ function getTeraBaseDomain(urlStr) {
 }
 
 async function resolveTeraBoxDirect(shareUrl) {
-  const shorturl = extractShortUrl(shareUrl);
-  if (!shorturl) throw new Error('Invalid TeraBox share URL');
+  const apiUrl = process.env.TERABOX_API_URL;
+  const apiKey = process.env.TERABOX_API_KEY;
+  const apiHost = process.env.TERABOX_API_HOST;
 
-  const cached = tbCache.get(shorturl);
-  if (cached && Date.now() - cached.time < CACHE_TTL_MS) {
-    return { ...cached.data, cached: true };
+  if (!apiUrl || !apiKey || !apiHost) {
+    throw new Error('TERABOX_API_URL, TERABOX_API_KEY, ya TERABOX_API_HOST env missing hai');
   }
 
-  const baseDomain = getTeraBaseDomain(shareUrl);
-  const cookieHeader = getCookieHeader();
-
-  const pageRes = await fetch(`${baseDomain}/sharing/link?surl=${shorturl}`, {
+  const reqUrl = `${apiUrl}?url=${encodeURIComponent(shareUrl)}`;
+  const res = await fetch(reqUrl, {
     headers: {
-      'User-Agent': DEFAULT_UA,
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'en-US,en;q=0.9',
-      ...(cookieHeader ? { Cookie: cookieHeader } : {})
-    },
-    redirect: 'follow'
-  });
-  const html = await pageRes.text();
-
-  const jsTokenMatch =
-    html.match(/fn%28%22([A-F0-9]+)%22%29/i) ||
-    html.match(/jsToken\s*=\s*["']([^"']+)["']/i);
-  const jsToken = jsTokenMatch ? jsTokenMatch[1] : '';
-
-  const logIdMatch = html.match(/dp-logid=([0-9]+)/i);
-  const dpLogId = logIdMatch ? logIdMatch[1] : '';
-
-  const listParams = new URLSearchParams({
-    app_id: '250528',
-    web: '1',
-    channel: 'dubox',
-    clienttype: '0',
-    jsToken,
-    'dp-logid': dpLogId,
-    page: '1',
-    num: '20',
-    by: 'name',
-    order: 'asc',
-    site_referer: `${baseDomain}/`,
-    shorturl,
-    root: '1'
-  });
-
-  const listRes = await fetch(`${baseDomain}/share/list?${listParams.toString()}`, {
-    headers: {
-      'User-Agent': DEFAULT_UA,
-      Referer: `${baseDomain}/sharing/link?surl=${shorturl}`,
-      Accept: 'application/json, text/plain, */*',
-      ...(cookieHeader ? { Cookie: cookieHeader } : {})
+      'X-RapidAPI-Key': apiKey,
+      'X-RapidAPI-Host': apiHost
     }
   });
 
-  const listText = await listRes.text();
-  let listJson;
-  try {
-    listJson = JSON.parse(listText);
-  } catch {
-    throw new Error(`TeraBox ne JSON nahi diya (HTTP ${listRes.status}): ${listText.slice(0, 120)}`);
-  }
-  if (listJson.errno !== 0 || !listJson.list || listJson.list.length === 0) {
-    throw new Error(`TeraBox API error (errno: ${listJson.errno}, msg: ${listJson.errmsg || 'none'})`);
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`RapidAPI error (${res.status}): ${errText.slice(0, 150)}`);
   }
 
-  const file = listJson.list[0];
-  const streamParams = new URLSearchParams({
-    uk: String(listJson.uk),
-    shareid: String(listJson.shareid),
-    type: 'M3U8_FLV_264_480',
-    fid: String(file.fs_id),
-    sign: file.sign || '',
-    timestamp: String(file.timestamp || Math.floor(Date.now() / 1000)),
-    jsToken,
-    esl: '1',
-    isplayer: '1',
-    ehps: '1',
-    clienttype: '0',
-    app_id: '250528',
-    web: '1',
-    channel: 'dubox'
-  });
+  const data = await res.json();
+  const item = Array.isArray(data) ? data[0] : data;
 
-  const m3u8Url = `${baseDomain}/share/streaming?${streamParams.toString()}`;
-  const result = {
-    playerType: file.dlink ? 'mp4' : 'hls',
+  if (!item) {
+    throw new Error('RapidAPI se empty response mila');
+  }
+
+  // Prefer HLS m3u8 (720p -> default -> 480p), fallback to stream_url / direct_link
+  const m3u8Url =
+    item.m3u8_urls?.['720p'] ||
+    item.m3u8_url ||
+    item.m3u8_urls?.['480p'] ||
+    item.m3u8_urls?.['1080p'] ||
+    null;
+
+  const directUrl = m3u8Url || item.stream_url || item.direct_link || item.link;
+  if (!directUrl) {
+    throw new Error('RapidAPI response mein koi playable link nahi mila');
+  }
+
+  return {
+    playerType: m3u8Url ? 'hls' : 'mp4',
     source: 'terabox',
-    title: file.server_filename || 'TeraBox Video',
-    size: file.size || 0,
-    thumbnail: file.thumbs?.url3 || file.thumbs?.url2 || file.thumbs?.url1 || null,
-    referer: baseDomain,
-    directUrl: file.dlink || m3u8Url,
-    m3u8Url,
-    dlink: file.dlink || null,
-    shorturl
+    title: item.file_name || 'TeraBox Video',
+    thumbnail: item.thumb || null,
+    referer: 'https://dm.1024tera.com',
+    directUrl,
+    m3u8Urls: item.m3u8_urls || null,
+    streamUrl: item.stream_url || null,
+    dlink: item.direct_link || item.link || null
   };
-
-  tbCache.set(shorturl, { time: Date.now(), data: result });
-  return { ...result, cached: false };
 }
 
 // ==========================================
